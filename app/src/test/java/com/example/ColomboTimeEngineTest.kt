@@ -109,4 +109,36 @@ class ColomboTimeEngineTest {
         assertTrue(copyText.contains("6:02 PM"))
         assertTrue(copyText.contains("All Ceylon Jamiyyathul Ulama"))
     }
+
+    @Test
+    fun `normalizeLocationTitle fixes hyphenated district casing and table formatter drops AM PM`() {
+        assertEquals(
+            "Batticaloa–Ampara",
+            com.example.domain.model.normalizeLocationTitle("Batticaloa-ampara"),
+        )
+        assertEquals(
+            "Nuwara Eliya",
+            com.example.domain.model.normalizeLocationTitle("nuwara eliya"),
+        )
+
+        val engine = ColomboTimeEngine()
+        val formatter = PrayerFormatter(engine)
+        assertEquals("5:00", formatter.formatTableTimeNoSuffix("05:00", PrayerSlot.FAJR, TimeFormat.H12))
+        assertEquals("12:08", formatter.formatTableTimeNoSuffix("12:08", PrayerSlot.DHUHR, TimeFormat.H12))
+        assertEquals("3:25", formatter.formatTableTimeNoSuffix("15:25", PrayerSlot.ASR, TimeFormat.H12))
+        assertEquals("15:25", formatter.formatTableTimeNoSuffix("15:25", PrayerSlot.ASR, TimeFormat.H24))
+
+        val hijri0 = formatter.formatHijriDate(LocalDate.of(2026, 12, 7), offsetDays = 0)
+        val hijriPlus = formatter.formatHijriDate(LocalDate.of(2026, 12, 7), offsetDays = 1)
+        assertTrue(hijri0.isNotBlank())
+        assertTrue(hijri0 != hijriPlus)
+
+        val midDay = ZonedDateTime.of(2026, 12, 6, 9, 10, 0, 0, colomboZone)
+        val today = sampleDay("2026-12-06")
+        val next = engine.resolveNextPrayer(today, null, midDay)
+        val progress = engine.computePrayerWindowProgress(today, null, next, midDay)
+        assertEquals("Sunrise", progress?.previousLabel)
+        assertEquals("Dhuhr", progress?.nextLabel)
+        assertTrue((progress?.progress ?: 0f) in 0.45f..0.55f)
+    }
 }

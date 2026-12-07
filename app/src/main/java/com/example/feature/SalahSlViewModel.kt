@@ -21,6 +21,7 @@ import com.example.domain.model.NextPrayerStatus
 import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.OfflineStorageSummary
 import com.example.domain.model.PrayerSlot
+import com.example.domain.model.PrayerWindowProgress
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimeFormat
 import com.example.domain.model.UserPrefs
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -51,6 +53,7 @@ data class TodayUiState(
     val todaySchedule: DailyPrayerTimes?,
     val tomorrowSchedule: DailyPrayerTimes?,
     val nextPrayer: NextPrayerStatus?,
+    val prayerProgress: PrayerWindowProgress? = null,
     val currentMonthMeta: MonthSyncMetadata?,
     val isSyncing: Boolean,
     val isGpsDetecting: Boolean,
@@ -100,11 +103,16 @@ class SalahSlViewModel(
     private val _nowColombo = MutableStateFlow(timeEngine.getSriLankaNow())
     val nowColombo: StateFlow<ZonedDateTime> = _nowColombo.asStateFlow()
 
-    val userPrefs: StateFlow<UserPrefs> = repository.userPrefs.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = UserPrefs(),
-    )
+    private val _isPrefsLoaded = MutableStateFlow(false)
+    val isPrefsLoaded: StateFlow<Boolean> = _isPrefsLoaded.asStateFlow()
+
+    val userPrefs: StateFlow<UserPrefs> = repository.userPrefs
+        .onEach { _isPrefsLoaded.value = true }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = UserPrefs(),
+        )
 
     val locations: StateFlow<List<AcjuLocation>> = repository.observeLocations().stateIn(
         scope = viewModelScope,
@@ -117,6 +125,8 @@ class SalahSlViewModel(
     private val _isGpsDetecting = MutableStateFlow(false)
     private val _isOfflineMode = MutableStateFlow(false)
     private val _gpsFailure = MutableStateFlow<GpsFailure?>(null)
+    private val _gpsFeedbackMessage = MutableStateFlow<String?>(null)
+    val gpsFeedbackMessage: StateFlow<String?> = _gpsFeedbackMessage.asStateFlow()
     private val _todayError = MutableStateFlow<String?>(null)
     private val _todayDataNotAvailable = MutableStateFlow(false)
 
@@ -181,7 +191,8 @@ class SalahSlViewModel(
         currentMonthMetaFlow,
     ) { now, prefs, todaySched, tomorrowSched, meta ->
         val next = timeEngine.resolveNextPrayer(todaySched, tomorrowSched, now)
-        TodayCore(now, prefs, todaySched, tomorrowSched, next, meta)
+        val progress = timeEngine.computePrayerWindowProgress(todaySched, tomorrowSched, next, now)
+        TodayCore(now, prefs, todaySched, tomorrowSched, next, progress, meta)
     }.combine(todaySyncFlags) { core, flags ->
         TodayUiState(
             nowColombo = core.now,
@@ -190,6 +201,7 @@ class SalahSlViewModel(
             todaySchedule = core.todaySched,
             tomorrowSchedule = core.tomorrowSched,
             nextPrayer = core.next,
+            prayerProgress = core.progress,
             currentMonthMeta = core.meta,
             isSyncing = flags.isSyncing,
             isGpsDetecting = flags.isGpsDetecting,
@@ -208,6 +220,7 @@ class SalahSlViewModel(
             todaySchedule = null,
             tomorrowSchedule = null,
             nextPrayer = null,
+            prayerProgress = null,
             currentMonthMeta = null,
             isSyncing = true,
             isGpsDetecting = false,
@@ -383,6 +396,13 @@ class SalahSlViewModel(
     fun onAppForeground() {
         refreshSystemNotificationCapabilities()
         onWidgetRefresh()
+        // Auto-recover if the user just granted permission or turned on location in Settings
+        val currentFailure = _gpsFailure.value
+        val shouldRetryGps = (currentFailure == GpsFailure.PermissionDenied && locationHelper.hasAnyLocationPermission()) ||
+            (currentFailure == GpsFailure.LocationServicesDisabled && locationHelper.isLocationEnabled())
+        if (shouldRetryGps && !_isGpsDetecting.value) {
+            detectLocationWithGps()
+        }
         viewModelScope.launch {
             val count = notificationScheduler.rescheduleRollingNotifications()
             _scheduledAlarmsCount.value = count
@@ -448,6 +468,7 @@ class SalahSlViewModel(
     }
 
     fun detectLocationWithGps() {
+        if (_isGpsDetecting.value) return
         viewModelScope.launch {
             _isGpsDetecting.value = true
             _gpsFailure.value = null
@@ -469,14 +490,19 @@ class SalahSlViewModel(
                                 isGpsResolved = true,
                             )
                             _gpsFailure.value = null
+                            val badge = r.badgeLabel?.let { " · $it" }.orEmpty()
+                            _gpsFeedbackMessage.value = "Location detected: ${r.locationName}$badge"
                             onWidgetRefresh()
+                            val (y, m) = _monthlyYearMonth.value
+                            syncMonthlyTable(r.slug, y, m, force = false)
                         }
                         is ApiResult.Failure -> {
-                            _gpsFailure.value = when (resolved.error) {
+                            _gpsFailure.value = when (val err = resolved.error) {
                                 is SalahSlApiError.LocationOutsideSriLanka -> GpsFailure.OutsideSriLanka
                                 is SalahSlApiError.AcjuLocationUnresolved -> GpsFailure.AcjuZoneUnresolved
                                 is SalahSlApiError.NetworkError -> GpsFailure.NetworkUnavailable
-                                else -> GpsFailure.LocationUnavailable
+                                is SalahSlApiError.RateLimitExceeded -> GpsFailure.ServiceError(err.message)
+                                else -> GpsFailure.ServiceError(err.message)
                             }
                         }
                     }
@@ -484,6 +510,10 @@ class SalahSlViewModel(
             }
             _isGpsDetecting.value = false
         }
+    }
+
+    fun consumeGpsFeedbackMessage() {
+        _gpsFeedbackMessage.value = null
     }
 
     fun dismissGpsFailure() {
@@ -517,6 +547,20 @@ class SalahSlViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
+    }
+
+    fun setShowHijriDate(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setShowHijriDate(enabled)
+            onWidgetRefresh()
+        }
+    }
+
+    fun setHijriOffsetDays(offsetDays: Int) {
+        viewModelScope.launch {
+            prefsStore.setHijriOffsetDays(offsetDays)
+            onWidgetRefresh()
+        }
     }
 
     // Monthly actions
@@ -660,6 +704,7 @@ class SalahSlViewModel(
         val todaySched: DailyPrayerTimes?,
         val tomorrowSched: DailyPrayerTimes?,
         val next: NextPrayerStatus?,
+        val progress: PrayerWindowProgress?,
         val meta: MonthSyncMetadata?,
     )
 

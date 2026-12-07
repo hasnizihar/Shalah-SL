@@ -130,8 +130,10 @@ object SalahSlJsonParser {
             result.add(
                 AcjuLocation(
                     slug = slug,
-                    name = name.ifBlank { slug.replaceFirstChar { it.uppercase() } },
-                    districts = districts.ifEmpty { listOf(name) },
+                    name = com.example.domain.model.normalizeLocationTitle(name.ifBlank { slug }),
+                    districts = districts.map { com.example.domain.model.normalizeLocationTitle(it) }.ifEmpty {
+                        listOf(com.example.domain.model.normalizeLocationTitle(name.ifBlank { slug }))
+                    },
                     cities = cities,
                     fetchedAt = fetchedAtMs,
                 ),
@@ -143,41 +145,83 @@ object SalahSlJsonParser {
     fun parseLocationResolution(rawJson: String): LocationResolution? {
         val root = JSONObject(rawJson)
         val data = root.optJSONObject("data") ?: root
-        val resolved = data.optJSONObject("resolved") ?: data
-        val acjuLoc = resolved.optJSONObject("acju_location")
-            ?: resolved.optJSONObject("acjuLocation")
-            ?: data.optJSONObject("acju_location")
-            ?: data.optJSONObject("location")
-            ?: resolved
+        val resolved = data.optJSONObject("resolved")
+            ?: data.optJSONObject("resolution")
+            ?: root.optJSONObject("resolved")
+            ?: data
 
-        val slug = acjuLoc.optString("slug", "").ifBlank {
-            resolved.optString("slug", "")
-        }.trim()
+        val acjuLocObj = resolved.optJSONObject("acju_location")
+            ?: resolved.optJSONObject("acjuLocation")
+            ?: resolved.optJSONObject("location")
+            ?: resolved.optJSONObject("zone")
+            ?: data.optJSONObject("acju_location")
+            ?: data.optJSONObject("acjuLocation")
+            ?: data.optJSONObject("location")
+            ?: data.optJSONObject("region")
+            ?: root.optJSONObject("location")
+
+        val slug = (
+            optCleanString(acjuLocObj, "slug", "location_slug", "acju_slug", "id")
+                ?: optCleanString(resolved, "acju_location", "acjuLocation", "slug", "location_slug", "acju_slug", "region_slug")
+                ?: optCleanString(data, "acju_location", "acjuLocation", "slug", "location_slug", "acju_slug", "region_slug")
+                ?: optCleanString(root, "slug", "location_slug")
+            )?.lowercase()?.trim().orEmpty()
+
         if (slug.isEmpty()) return null
 
-        val name = acjuLoc.optString("name", "").ifBlank {
-            resolved.optString("name", slug.replaceFirstChar { it.uppercase() })
-        }.trim()
+        val knownRegion = com.example.domain.model.DefaultAcjuRegions.all.firstOrNull {
+            it.slug.equals(slug, ignoreCase = true)
+        }
+        val name = (
+            optCleanString(acjuLocObj, "name", "label", "title")
+                ?: optCleanString(resolved, "location_name", "locationName", "name")
+                ?: optCleanString(data, "location_name", "locationName", "name")
+                ?: knownRegion?.name
+                ?: slug.replaceFirstChar { it.uppercase() }
+            ).trim()
 
         val admin = resolved.optJSONObject("administrative")
             ?: resolved.optJSONObject("admin")
+            ?: data.optJSONObject("administrative")
+            ?: data.optJSONObject("admin")
             ?: resolved
-        val district = admin.optString("district", "")
-            .ifBlank { resolved.optString("district", "") }
-            .ifBlank { data.optString("district", "") }
-            .takeIf { it.isNotBlank() && it != "null" }
-        val dsDivision = admin.optString("ds_division", "")
-            .ifBlank { admin.optString("dsDivision", "") }
-            .ifBlank { resolved.optString("ds_division", "") }
-            .ifBlank { data.optString("ds_division", "") }
-            .takeIf { it.isNotBlank() && it != "null" }
+
+        val district = optCleanString(admin, "district", "district_name", "districtName")
+            ?: optCleanString(resolved, "district", "district_name", "districtName")
+            ?: optCleanString(data, "district", "district_name", "districtName")
+            ?: optCleanString(acjuLocObj, "district")
+
+        val dsDivision = optCleanString(admin, "ds_division", "dsDivision", "divisional_secretariat", "division")
+            ?: optCleanString(resolved, "ds_division", "dsDivision", "divisional_secretariat", "division")
+            ?: optCleanString(data, "ds_division", "dsDivision", "divisional_secretariat", "division")
 
         return LocationResolution(
             slug = slug,
-            locationName = name,
-            district = district,
-            dsDivision = dsDivision,
+            locationName = com.example.domain.model.normalizeLocationTitle(name),
+            district = district?.let { com.example.domain.model.normalizeLocationTitle(it) },
+            dsDivision = dsDivision?.let { com.example.domain.model.normalizeLocationTitle(it) },
         )
+    }
+
+    private fun optCleanString(obj: JSONObject?, vararg keys: String): String? {
+        if (obj == null) return null
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val raw = obj.opt(key)
+            val candidate = when (raw) {
+                is String -> raw.trim()
+                is JSONObject -> optCleanString(raw, "name", "label", "slug", "title")
+                else -> null
+            }
+            if (!candidate.isNullOrBlank() &&
+                !candidate.equals("null", ignoreCase = true) &&
+                !candidate.startsWith("{") &&
+                !candidate.startsWith("[")
+            ) {
+                return candidate
+            }
+        }
+        return null
     }
 
     fun parseSchedulePayload(rawJson: String, fallbackSlug: String): ParsedSchedulePayload {

@@ -40,6 +40,11 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -47,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -66,6 +72,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.core.common.ShareCardGenerator
 import com.example.core.designsystem.SalahSlTheme
 import com.example.feature.SalahSlViewModel
 import com.example.feature.location.LocationPickerSheet
@@ -148,14 +155,20 @@ private fun SalahSlAppShell(
     val monthlyState by viewModel.monthlyUiState.collectAsStateWithLifecycle()
     val settingsState by viewModel.settingsUiState.collectAsStateWithLifecycle()
     val locations by viewModel.locations.collectAsStateWithLifecycle()
+    val isPrefsLoaded by viewModel.isPrefsLoaded.collectAsStateWithLifecycle()
+    val gpsFeedbackMessage by viewModel.gpsFeedbackMessage.collectAsStateWithLifecycle()
 
+    val snackbarHostState = remember { SnackbarHostState() }
     var showLocationPicker by rememberSaveable { mutableStateOf(false) }
     var firstLaunchGpsDispatched by rememberSaveable { mutableStateOf(false) }
 
-    // Foreground coarse location permission launcher
+    // Foreground location permission launcher (accepts either Precise or Approximate)
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            container.locationHelper.hasAnyLocationPermission()
         if (granted) {
             viewModel.detectLocationWithGps()
         } else {
@@ -175,14 +188,40 @@ private fun SalahSlAppShell(
         }
     }
 
-    // Prompt GPS detection immediately once on very first launch (never nags on subsequent launches)
-    LaunchedEffect(todayState.userPrefs.hasPromptedInitialGps) {
-        if (!todayState.userPrefs.hasPromptedInitialGps && !firstLaunchGpsDispatched) {
+    // Prompt GPS detection immediately once on very first launch after DataStore finishes loading
+    LaunchedEffect(isPrefsLoaded, todayState.userPrefs.hasPromptedInitialGps) {
+        if (isPrefsLoaded && !todayState.userPrefs.hasPromptedInitialGps && !firstLaunchGpsDispatched) {
             firstLaunchGpsDispatched = true
-            if (container.locationHelper.hasCoarseLocationPermission()) {
+            if (container.locationHelper.hasAnyLocationPermission()) {
                 viewModel.detectLocationWithGps()
             } else {
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                locationPermissionLauncher.launch(container.locationHelper.requiredPermissions())
+            }
+        }
+    }
+
+    // Surface GPS detection success confirmation on whichever tab is active
+    LaunchedEffect(gpsFeedbackMessage) {
+        val msg = gpsFeedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = msg,
+            duration = SnackbarDuration.Short,
+        )
+        viewModel.consumeGpsFeedbackMessage()
+    }
+
+    // Surface GPS failure on non-Today tabs (Today tab already displays the rich GpsFailureNoticeBanner)
+    val isOnTodayTab = currentDestination?.hierarchy?.any { it.route == ROUTE_TODAY } != false
+    LaunchedEffect(todayState.gpsFailure, isOnTodayTab) {
+        val failure = todayState.gpsFailure
+        if (failure != null && !isOnTodayTab) {
+            val result = snackbarHostState.showSnackbar(
+                message = "${failure.title}. ${failure.message}",
+                actionLabel = "Choose",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                showLocationPicker = true
             }
         }
     }
@@ -199,10 +238,10 @@ private fun SalahSlAppShell(
     }
 
     val triggerGpsFlow: () -> Unit = {
-        if (container.locationHelper.hasCoarseLocationPermission()) {
+        if (container.locationHelper.hasAnyLocationPermission()) {
             viewModel.detectLocationWithGps()
         } else {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            locationPermissionLauncher.launch(container.locationHelper.requiredPermissions())
         }
     }
 
@@ -230,10 +269,20 @@ private fun SalahSlAppShell(
             modifier = Modifier.fillMaxSize(),
             containerColor = colors.background,
             contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = colors.popover,
+                        contentColor = colors.foreground,
+                        actionColor = colors.accent,
+                    )
+                }
+            },
             bottomBar = {
                 if (!useNavigationRail) {
                     Box {
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
+                        HorizontalDivider(color = colors.border, thickness = 0.75.dp)
                         NavigationBar(
                             containerColor = colors.card,
                             contentColor = colors.foreground,
@@ -326,6 +375,17 @@ private fun SalahSlAppShell(
                             onToggleTimeFormat = { viewModel.setTimeFormat(it) },
                             onCopyDayTimes = { text -> copyToClipboard(context, text) },
                             onShareDayTimes = { text -> sharePlainText(context, text) },
+                            onShareDayCard = { schedule, hijri ->
+                                ShareCardGenerator.sharePrayerCard(
+                                    context = context,
+                                    locationName = todayState.userPrefs.displayLocationName,
+                                    districtBadge = todayState.userPrefs.resolutionBadge,
+                                    schedule = schedule,
+                                    format = todayState.userPrefs.timeFormat,
+                                    hijriDateLabel = hijri,
+                                    formatter = viewModel.formatter,
+                                )
+                            },
                             onRetrySync = { viewModel.refreshToday(force = true) },
                             onBrowseMonthlyArchive = { navigateToTab(ROUTE_MONTHLY) },
                         )
@@ -342,6 +402,17 @@ private fun SalahSlAppShell(
                             onRetrySync = { viewModel.retryMonthlySync() },
                             onOpenPdf = { url -> openExternalUrl(context, url) },
                             onCopyRowTimes = { text -> copyToClipboard(context, text) },
+                            onShareRowCard = { schedule, hijri ->
+                                ShareCardGenerator.sharePrayerCard(
+                                    context = context,
+                                    locationName = monthlyState.userPrefs.displayLocationName,
+                                    districtBadge = monthlyState.userPrefs.resolutionBadge,
+                                    schedule = schedule,
+                                    format = monthlyState.userPrefs.timeFormat,
+                                    hijriDateLabel = hijri,
+                                    formatter = viewModel.formatter,
+                                )
+                            },
                         )
                     }
 
@@ -349,9 +420,12 @@ private fun SalahSlAppShell(
                         SettingsScreen(
                             state = settingsState,
                             currentYear = todayState.todayDate.year,
+                            todayDate = todayState.todayDate,
                             formatter = viewModel.formatter,
                             onSetTimeFormat = { viewModel.setTimeFormat(it) },
                             onSetThemeMode = { viewModel.setThemeMode(it) },
+                            onSetShowHijriDate = { viewModel.setShowHijriDate(it) },
+                            onSetHijriOffsetDays = { viewModel.setHijriOffsetDays(it) },
                             onToggleMasterNotifications = { enable ->
                                 if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !container.notificationScheduler.hasNotificationPermission()

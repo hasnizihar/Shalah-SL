@@ -130,4 +130,47 @@ class YearSyncValidatorAndParserTest {
         assertEquals(listOf(2025, 2026), health.availableYears)
         assertFalse(health.availableYears.isEmpty())
     }
+
+    @Test
+    fun `json parser handles alternate location resolution shapes and null values safely`() {
+        val stringSlugJson = """
+            {
+              "data": {
+                "resolved": {
+                  "acju_location": "galle",
+                  "administrative": {
+                    "district": "Galle",
+                    "ds_division": null
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed1 = SalahSlJsonParser.parseLocationResolution(stringSlugJson)
+        assertNotNull(parsed1)
+        assertEquals("galle", parsed1?.slug)
+        assertEquals("Galle", parsed1?.locationName)
+        assertEquals("Galle", parsed1?.district)
+        assertEquals(null, parsed1?.dsDivision)
+
+        val todayByCoordsJson = """
+            {
+              "data": {
+                "location": { "slug": "batticaloa", "name": "Batticaloa" },
+                "district": "Ampara",
+                "dsDivision": "Kalmunai",
+                "date": "2026-12-06",
+                "prayer_times": {
+                  "fajr": "04:50", "sunrise": "06:05", "dhuhr": "12:00",
+                  "asr": "15:20", "maghrib": "17:55", "isha": "19:08"
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed2 = SalahSlJsonParser.parseLocationResolution(todayByCoordsJson)
+        assertNotNull(parsed2)
+        assertEquals("batticaloa", parsed2?.slug)
+        assertEquals("Batticaloa", parsed2?.locationName)
+        assertEquals("Kalmunai, Ampara", parsed2?.badgeLabel)
+    }
 }

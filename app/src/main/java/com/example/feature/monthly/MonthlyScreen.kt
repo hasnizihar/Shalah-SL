@@ -1,11 +1,13 @@
 package com.example.feature.monthly
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,42 +38,52 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SwipeLeft
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.common.PrayerFormatter
 import com.example.core.designsystem.SalahSlMonoStyles
@@ -81,17 +93,22 @@ import com.example.domain.model.PrayerSlot
 import com.example.domain.model.TimeFormat
 import com.example.feature.MonthlyUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val DAY_COL_WIDTH = 52.dp
-private val TIME_COL_WIDTH = 86.dp
-private val COPY_COL_WIDTH = 48.dp
+private val FIVE_OBLIGATORY_SLOTS = listOf(
+    PrayerSlot.FAJR,
+    PrayerSlot.DHUHR,
+    PrayerSlot.ASR,
+    PrayerSlot.MAGHRIB,
+    PrayerSlot.ISHA,
+)
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun MonthlyScreen(
     state: MonthlyUiState,
@@ -103,11 +120,16 @@ fun MonthlyScreen(
     onRetrySync: () -> Unit,
     onOpenPdf: (String) -> Unit,
     onCopyRowTimes: (String) -> Unit,
+    onShareRowCard: ((DailyPrayerTimes, String?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val horizontalScrollState = rememberScrollState()
+
+    var showSunriseColumn by rememberSaveable { mutableStateOf(false) }
+    var selectedDayForDrawer by remember { mutableStateOf<DailyPrayerTimes?>(null) }
     var copiedDate by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(copiedDate) {
@@ -120,14 +142,35 @@ fun MonthlyScreen(
     val todayStr = state.todayDate.toString()
     val isCurrentMonth = state.selectedYear == state.todayDate.year &&
         state.selectedMonth == state.todayDate.monthValue
+    val todayIndex = remember(state.days, todayStr) {
+        state.days.indexOfFirst { it.date == todayStr }
+    }
 
+    // Auto-scroll to today on current month load
     LaunchedEffect(state.selectedYear, state.selectedMonth, state.days.size) {
-        if (isCurrentMonth && state.days.isNotEmpty()) {
-            val todayIndex = state.days.indexOfFirst { it.date == todayStr }
-            if (todayIndex >= 0) {
-                listState.scrollToItem((todayIndex - 2).coerceAtLeast(0))
+        if (isCurrentMonth && todayIndex >= 0) {
+            listState.scrollToItem((todayIndex - 2).coerceAtLeast(0))
+        }
+    }
+
+    // Show floating "Jump to Today" pill when user scrolls away from today's row (or views another month)
+    val showJumpToTodayPill by remember(isCurrentMonth, todayIndex, state.days.size) {
+        derivedStateOf {
+            if (state.days.isEmpty()) {
+                false
+            } else if (!isCurrentMonth) {
+                true
+            } else if (todayIndex < 0) {
+                false
+            } else {
+                val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
+                visibleIndices.isNotEmpty() && todayIndex !in visibleIndices
             }
         }
+    }
+
+    val visibleSlots = remember(showSunriseColumn) {
+        if (showSunriseColumn) PrayerSlot.entries else FIVE_OBLIGATORY_SLOTS
     }
 
     BoxWithConstraints(
@@ -136,19 +179,17 @@ fun MonthlyScreen(
             .background(colors.background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val isWideTable = maxWidth >= 800.dp
-        val isCompactMobile = maxWidth < 400.dp
-        val pinnedDateColWidth = if (isCompactMobile) 84.dp else 96.dp
-        val horizontalPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
+        val horizontalPadding = if (maxWidth >= 600.dp) 24.dp else 14.dp
+        val isCompactWidth = maxWidth < 380.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 1040.dp)
-                .padding(horizontal = horizontalPadding, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .widthIn(max = 980.dp)
+                .padding(horizontal = horizontalPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Responsive Header + Location Pill
+            // Tight Top Header: Title + Location Chip + Inline PDF Action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -160,16 +201,15 @@ fun MonthlyScreen(
                         .padding(end = 8.dp),
                 ) {
                     Text(
-                        text = "Monthly Timetable",
+                        text = "Monthly",
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.foreground,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = state.metadata?.let {
-                            "${it.dayCount}/${it.expectedDays} days cached · Synced ${formatter.formatRelativeSyncAge(it.lastSyncedAt)}"
-                        } ?: "Official ACJU Sri Lanka monthly schedule",
+                            "${it.dayCount}/${it.expectedDays} days · Synced ${formatter.formatRelativeSyncAge(it.lastSyncedAt)}"
+                        } ?: "Official ACJU timetable",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.mutedForeground,
                         maxLines = 1,
@@ -177,155 +217,242 @@ fun MonthlyScreen(
                     )
                 }
 
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenLocationPicker)
-                        .testTag("monthly_location_button"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.border),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    state.metadata?.sourcePdfUrl?.takeIf { it.isNotBlank() }?.let { pdfUrl ->
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenPdf(pdfUrl)
+                                }
+                                .testTag("open_monthly_pdf_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.secondary,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PictureAsPdf,
+                                    contentDescription = stringResource(R.string.action_open_pdf),
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "PDF",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.foreground,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenLocationPicker)
+                            .testTag("monthly_location_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.secondary,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = state.userPrefs.locationName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.foreground,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocationOn,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = state.userPrefs.displayLocationName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 128.dp),
+                            )
+                        }
                     }
                 }
             }
 
+            // Compact Month Stepper + Toggleable "+ Sunrise" Chip
             MonthControlsBar(
                 selectedYear = state.selectedYear,
                 selectedMonth = state.selectedMonth,
                 availableYears = state.availableYears,
-                isCurrentMonth = isCurrentMonth,
-                sourcePdfUrl = state.metadata?.sourcePdfUrl,
+                showSunriseColumn = showSunriseColumn,
                 isLoading = state.isLoading,
-                showScrollHint = !isWideTable && state.days.isNotEmpty(),
                 formatter = formatter,
-                onSelectMonth = onSelectMonth,
-                onStepMonth = onStepMonth,
-                onJumpToCurrentMonth = onJumpToCurrentMonth,
-                onOpenPdf = onOpenPdf,
+                onSelectMonth = { y, m ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectMonth(y, m)
+                },
+                onStepMonth = { delta ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStepMonth(delta)
+                },
+                onToggleSunrise = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showSunriseColumn = !showSunriseColumn
+                },
             )
 
-            // Main Responsive Table (Pinned Horizontal Scroll on Mobile, Full-Width Proportional on Wide Screens)
+            // Main Zero-Horizontal-Scroll Unified Timetable
             if (state.days.isNotEmpty()) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .testTag("monthly_timetable_surface"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.border),
+                        .weight(1f),
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Layer 1: Sticky Top Header
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.secondary)
-                                .height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("monthly_timetable_surface"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.card,
+                        border = BorderStroke(0.75.dp, colors.border),
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Sticky Column Header (Combined Date/Day + 5 or 6 Prayers — Zero Horizontal Scroll)
+                            Row(
                                 modifier = Modifier
-                                    .width(pinnedDateColWidth)
+                                    .fillMaxWidth()
                                     .background(colors.secondary)
-                                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.CenterStart,
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = "Date",
                                     style = SalahSlMonoStyles.TableHeader,
-                                    color = colors.foreground,
+                                    color = colors.mutedForeground,
+                                    modifier = Modifier
+                                        .weight(1.22f)
+                                        .padding(start = 4.dp),
                                 )
-                            }
-                            VerticalDivider(color = colors.border, thickness = 1.dp)
-
-                            if (isWideTable) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    WeightedHeaderCell("Day", 0.7f)
-                                    PrayerSlot.entries.forEach { slot ->
-                                        WeightedHeaderCell(slot.label, 1f)
+                                visibleSlots.forEach { slot ->
+                                    val amPmHint = when {
+                                        state.userPrefs.timeFormat == TimeFormat.H24 -> null
+                                        slot == PrayerSlot.FAJR || slot == PrayerSlot.SUNRISE -> "AM"
+                                        slot == PrayerSlot.DHUHR -> "PM"
+                                        else -> "PM"
                                     }
-                                    WeightedHeaderCell("Copy", 0.6f)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = shortHeaderLabel(slot, showSunriseColumn && isCompactWidth),
+                                            style = SalahSlMonoStyles.TableHeader,
+                                            color = if (slot == PrayerSlot.SUNRISE) colors.mutedForeground.copy(alpha = 0.8f) else colors.foreground,
+                                            maxLines = 1,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        if (amPmHint != null) {
+                                            Text(
+                                                text = amPmHint,
+                                                fontSize = 9.sp,
+                                                lineHeight = 10.sp,
+                                                color = colors.mutedForeground.copy(alpha = 0.65f),
+                                            )
+                                        }
+                                    }
                                 }
-                            } else {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(horizontalScrollState)
-                                        .padding(vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    FixedHeaderCell("Day", DAY_COL_WIDTH)
-                                    PrayerSlot.entries.forEach { slot ->
-                                        FixedHeaderCell(slot.label, TIME_COL_WIDTH)
-                                    }
-                                    FixedHeaderCell("Copy", COPY_COL_WIDTH)
+                            }
+
+                            HorizontalDivider(color = colors.border, thickness = 0.75.dp)
+
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(bottom = 64.dp),
+                            ) {
+                                items(state.days, key = { it.date }) { day ->
+                                    val parsedDate = day.localDateOrNull()
+                                    val isToday = day.date == todayStr
+                                    val isFriday = parsedDate?.dayOfWeek == DayOfWeek.FRIDAY
+
+                                    ZeroScrollMonthlyRow(
+                                        day = day,
+                                        parsedDate = parsedDate,
+                                        visibleSlots = visibleSlots,
+                                        isToday = isToday,
+                                        isFriday = isFriday,
+                                        isCompact = showSunriseColumn || isCompactWidth,
+                                        timeFormat = state.userPrefs.timeFormat,
+                                        formatter = formatter,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedDayForDrawer = day
+                                        },
+                                    )
+                                    HorizontalDivider(
+                                        color = colors.border,
+                                        thickness = 0.5.dp,
+                                    )
                                 }
                             }
                         }
+                    }
 
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
-
-                        // Layer 2: Synchronized Vertical LazyColumn with Opaque Pinned Left Date Column
-                        LazyColumn(
-                            state = listState,
+                    // Floating "Jump to Today" Pill when scrolled away from Today
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showJumpToTodayPill,
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 14.dp),
+                    ) {
+                        Surface(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .weight(1f),
+                                .heightIn(min = 40.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (!isCurrentMonth) {
+                                        onJumpToCurrentMonth()
+                                    } else if (todayIndex >= 0) {
+                                        scope.launch {
+                                            listState.animateScrollToItem((todayIndex - 2).coerceAtLeast(0))
+                                        }
+                                    }
+                                }
+                                .testTag("current_month_shortcut_button"),
+                            shape = CircleShape,
+                            color = colors.primaryButtonBg,
+                            shadowElevation = 6.dp,
                         ) {
-                            items(state.days, key = { it.date }) { day ->
-                                val parsedDate = day.localDateOrNull()
-                                val isToday = day.date == todayStr
-                                val isFriday = parsedDate?.dayOfWeek == DayOfWeek.FRIDAY
-                                val isRowCopied = copiedDate == day.date
-
-                                MonthlyTableRow(
-                                    day = day,
-                                    parsedDate = parsedDate,
-                                    isToday = isToday,
-                                    isFriday = isFriday,
-                                    isRowCopied = isRowCopied,
-                                    isWideTable = isWideTable,
-                                    pinnedDateColWidth = pinnedDateColWidth,
-                                    timeFormat = state.userPrefs.timeFormat,
-                                    formatter = formatter,
-                                    horizontalScrollState = horizontalScrollState,
-                                    onCopyClick = {
-                                        val text = formatter.formatDailyPrayerTimesText(
-                                            locationName = state.userPrefs.locationName,
-                                            districtBadge = state.userPrefs.resolutionBadge,
-                                            schedule = day,
-                                            format = state.userPrefs.timeFormat,
-                                        )
-                                        onCopyRowTimes(text)
-                                        copiedDate = day.date
-                                    },
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Today,
+                                    contentDescription = null,
+                                    tint = colors.primaryButtonFg,
+                                    modifier = Modifier.size(16.dp),
                                 )
-                                HorizontalDivider(color = colors.border.copy(alpha = 0.7f), thickness = 0.5.dp)
+                                Text(
+                                    text = "Jump to Today",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.primaryButtonFg,
+                                )
                             }
                         }
                     }
@@ -367,465 +494,450 @@ fun MonthlyScreen(
             }
         }
     }
+
+    // Tap-any-row Daily Summary Bottom Sheet (shows Hijri date, Sunrise, all 6 prayers, Copy & Share)
+    selectedDayForDrawer?.let { day ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val parsed = day.localDateOrNull()
+        val hijriText = if (state.userPrefs.showHijriDate && parsed != null) {
+            formatter.formatHijriDate(
+                date = parsed,
+                offsetDays = state.userPrefs.hijriOffsetDays,
+                includeYear = true,
+            ).takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val isCopied = copiedDate == day.date
+
+        ModalBottomSheet(
+            onDismissRequest = { selectedDayForDrawer = null },
+            sheetState = sheetState,
+            containerColor = colors.popover,
+            contentColor = colors.foreground,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = parsed?.let { formatter.formatFullDate(it) } ?: day.date,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.foreground,
+                        )
+                        val sub = listOfNotNull(
+                            state.userPrefs.displayLocationName,
+                            hijriText,
+                        ).joinToString(" · ")
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.accent,
+                        )
+                    }
+                    IconButton(onClick = { selectedDayForDrawer = null }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Close day summary",
+                            tint = colors.mutedForeground,
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.card,
+                    border = BorderStroke(0.75.dp, colors.border),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        PrayerSlot.entries.forEachIndexed { idx, slot ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = slot.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (slot == PrayerSlot.SUNRISE) colors.mutedForeground else colors.foreground,
+                                )
+                                Text(
+                                    text = formatter.formatTime(day.timeFor(slot), state.userPrefs.timeFormat),
+                                    style = SalahSlMonoStyles.CardTime,
+                                    color = if (slot == PrayerSlot.SUNRISE) colors.mutedForeground else colors.accent,
+                                )
+                            }
+                            if (idx < PrayerSlot.entries.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = colors.border,
+                                    thickness = 0.5.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val text = formatter.formatDailyPrayerTimesText(
+                                    locationName = state.userPrefs.displayLocationName,
+                                    districtBadge = state.userPrefs.resolutionBadge,
+                                    schedule = day,
+                                    format = state.userPrefs.timeFormat,
+                                    hijriDateLabel = hijriText,
+                                )
+                                onCopyRowTimes(text)
+                                copiedDate = day.date
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isCopied) colors.accentFill else colors.secondary,
+                        border = if (isCopied) BorderStroke(1.dp, colors.accentBorder) else null,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = null,
+                                tint = if (isCopied) colors.accent else colors.foreground,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCopied) "Copied!" else "Copy Day",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isCopied) colors.accent else colors.foreground,
+                            )
+                        }
+                    }
+
+                    if (onShareRowCard != null) {
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onShareRowCard(day, hijriText)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primaryButtonBg,
+                                contentColor = colors.primaryButtonFg,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share Card", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun shortHeaderLabel(slot: PrayerSlot, ultraCompact: Boolean): String = when (slot) {
+    PrayerSlot.FAJR -> "Fajr"
+    PrayerSlot.SUNRISE -> if (ultraCompact) "Rise" else "Sunr"
+    PrayerSlot.DHUHR -> "Dhuhr"
+    PrayerSlot.ASR -> "Asr"
+    PrayerSlot.MAGHRIB -> if (ultraCompact) "Magh" else "Magh"
+    PrayerSlot.ISHA -> "Isha"
+}
+
 @Composable
 private fun MonthControlsBar(
     selectedYear: Int,
     selectedMonth: Int,
     availableYears: List<Int>,
-    isCurrentMonth: Boolean,
-    sourcePdfUrl: String?,
+    showSunriseColumn: Boolean,
     isLoading: Boolean,
-    showScrollHint: Boolean,
     formatter: PrayerFormatter,
     onSelectMonth: (Int, Int) -> Unit,
     onStepMonth: (Int) -> Unit,
-    onJumpToCurrentMonth: () -> Unit,
-    onOpenPdf: (String) -> Unit,
+    onToggleSunrise: () -> Unit,
 ) {
     val colors = SalahSlTheme.colors
     var showMonthMenu by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Unified Month Stepper Pill
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 44.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.card,
+            border = BorderStroke(0.75.dp, colors.border),
         ) {
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onStepMonth(-1) }
-                    .testTag("prev_month_button"),
-                shape = RoundedCornerShape(8.dp),
-                color = colors.card,
-                border = BorderStroke(1.dp, colors.border),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clickable { onStepMonth(-1) }
+                        .testTag("prev_month_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                         contentDescription = "Previous month",
                         tint = colors.foreground,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-            }
 
-            Box(modifier = Modifier.weight(1f)) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showMonthMenu = true }
-                        .testTag("month_dropdown_button"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.border),
-                ) {
+                Box(modifier = Modifier.weight(1f)) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clickable { showMonthMenu = true }
+                            .padding(horizontal = 6.dp)
+                            .testTag("month_dropdown_button"),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = formatter.formatMonthYear(selectedYear, selectedMonth),
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = colors.foreground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = colors.accent,
-                                )
-                            }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accent,
+                            )
+                        } else {
                             Icon(
                                 imageVector = Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = "Pick month",
                                 tint = colors.mutedForeground,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showMonthMenu,
+                        onDismissRequest = { showMonthMenu = false },
+                        modifier = Modifier
+                            .background(colors.popover)
+                            .heightIn(max = 360.dp),
+                    ) {
+                        val yearsToShow = availableYears.ifEmpty { listOf(selectedYear) }
+                        yearsToShow.forEach { yr ->
+                            for (m in 1..12) {
+                                val monthName = Month.of(m).getDisplayName(TextStyle.FULL, Locale.US)
+                                val isSelected = yr == selectedYear && m == selectedMonth
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "$monthName $yr",
+                                            color = if (isSelected) colors.accent else colors.foreground,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMonthMenu = false
+                                        onSelectMonth(yr, m)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
 
-                DropdownMenu(
-                    expanded = showMonthMenu,
-                    onDismissRequest = { showMonthMenu = false },
+                Box(
                     modifier = Modifier
-                        .background(colors.popover)
-                        .heightIn(max = 360.dp),
+                        .size(44.dp)
+                        .clickable { onStepMonth(1) }
+                        .testTag("next_month_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val yearsToShow = availableYears.ifEmpty { listOf(selectedYear) }
-                    yearsToShow.forEach { yr ->
-                        for (m in 1..12) {
-                            val monthName = Month.of(m).getDisplayName(TextStyle.FULL, Locale.US)
-                            val isSelected = yr == selectedYear && m == selectedMonth
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "$monthName $yr",
-                                        color = if (isSelected) colors.accent else colors.foreground,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    showMonthMenu = false
-                                    onSelectMonth(yr, m)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onStepMonth(1) }
-                    .testTag("next_month_button"),
-                shape = RoundedCornerShape(8.dp),
-                color = colors.card,
-                border = BorderStroke(1.dp, colors.border),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         contentDescription = "Next month",
                         tint = colors.foreground,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
 
-        // Responsive wrapping chips bar
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!isCurrentMonth) {
-                OutlinedButton(
-                    onClick = onJumpToCurrentMonth,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, colors.accentBorder),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 42.dp)
-                        .testTag("current_month_shortcut_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_current_month),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.accent,
-                    )
-                }
-            }
-
-            if (!sourcePdfUrl.isNullOrBlank()) {
-                OutlinedButton(
-                    onClick = { onOpenPdf(sourcePdfUrl) },
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 42.dp)
-                        .testTag("open_monthly_pdf_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PictureAsPdf,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.action_open_pdf),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.foreground,
-                    )
-                }
-            }
-
-            if (showScrollHint) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.SwipeLeft,
-                        contentDescription = null,
-                        tint = colors.mutedForeground,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "Swipe horizontally for all prayers",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.mutedForeground,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FixedHeaderCell(label: String, width: Dp) {
-    val colors = SalahSlTheme.colors
-    Box(
-        modifier = Modifier
-            .width(width)
-            .padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = SalahSlMonoStyles.TableHeader,
-            color = colors.mutedForeground,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.WeightedHeaderCell(label: String, weight: Float) {
-    val colors = SalahSlTheme.colors
-    Box(
-        modifier = Modifier
-            .weight(weight)
-            .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = SalahSlMonoStyles.TableHeader,
-            color = colors.mutedForeground,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun MonthlyTableRow(
-    day: DailyPrayerTimes,
-    parsedDate: LocalDate?,
-    isToday: Boolean,
-    isFriday: Boolean,
-    isRowCopied: Boolean,
-    isWideTable: Boolean,
-    pinnedDateColWidth: Dp,
-    timeFormat: TimeFormat,
-    formatter: PrayerFormatter,
-    horizontalScrollState: ScrollState,
-    onCopyClick: () -> Unit,
-) {
-    val colors = SalahSlTheme.colors
-
-    val pinnedBg = when {
-        isToday -> colors.stickyTodayBg
-        isFriday -> colors.fridayWash
-        else -> colors.card
-    }
-
-    val rowBg = when {
-        isToday -> colors.accentFill
-        isFriday -> colors.fridayWash
-        else -> colors.card
-    }
-
-    val dayNumberLabel = parsedDate?.dayOfMonth?.toString()?.padStart(2, '0') ?: day.date.takeLast(2)
-    val weekdayLabel = parsedDate?.let { formatter.formatWeekdayShort(it) } ?: "--"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(rowBg)
-            .height(IntrinsicSize.Min)
-            .heightIn(min = 48.dp)
-            .testTag(if (isToday) "monthly_row_today" else "monthly_row_${day.date}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Fixed opaque left Date cell
-        Row(
+        // Toggleable "+ Sunrise" chip
+        Surface(
             modifier = Modifier
-                .width(pinnedDateColWidth)
-                .fillMaxHeight()
-                .background(pinnedBg)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggleSunrise)
+                .testTag("toggle_sunrise_column_chip"),
+            shape = RoundedCornerShape(12.dp),
+            color = if (showSunriseColumn) colors.accentFill else colors.secondary,
+            border = if (showSunriseColumn) BorderStroke(1.dp, colors.accentBorder) else null,
         ) {
-            Text(
-                text = dayNumberLabel,
-                style = SalahSlMonoStyles.TableCell,
-                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                color = if (isToday) colors.accent else colors.foreground,
-            )
-            if (isToday) {
-                Box(
-                    modifier = Modifier
-                        .background(colors.accent.copy(alpha = 0.2f), CircleShape)
-                        .border(1.dp, colors.accentBorder, CircleShape)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.label_today_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.accent,
-                        maxLines = 1,
-                    )
-                }
-            } else if (isFriday) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WbTwilight,
+                    contentDescription = null,
+                    tint = if (showSunriseColumn) colors.accent else colors.mutedForeground,
+                    modifier = Modifier.size(15.dp),
+                )
                 Text(
-                    text = "Fri",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.mutedForeground,
+                    text = if (showSunriseColumn) "Sunrise" else "+ Sunrise",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (showSunriseColumn) colors.accent else colors.foreground,
                     maxLines = 1,
                 )
             }
         }
+    }
+}
 
-        VerticalDivider(color = colors.border, thickness = 1.dp)
+@Composable
+private fun ZeroScrollMonthlyRow(
+    day: DailyPrayerTimes,
+    parsedDate: LocalDate?,
+    visibleSlots: List<PrayerSlot>,
+    isToday: Boolean,
+    isFriday: Boolean,
+    isCompact: Boolean,
+    timeFormat: TimeFormat,
+    formatter: PrayerFormatter,
+    onClick: () -> Unit,
+) {
+    val colors = SalahSlTheme.colors
 
-        if (isWideTable) {
+    val rowBg = when {
+        isToday -> colors.accentFill
+        isFriday -> colors.fridayWash
+        else -> Color.Transparent
+    }
+
+    val dayNum = parsedDate?.dayOfMonth?.toString()?.padStart(2, '0') ?: day.date.takeLast(2)
+    val weekday = parsedDate?.let { formatter.formatWeekdayShort(it) } ?: "--"
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .clickable(onClick = onClick)
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 46.dp)
+            .testTag(if (isToday) "monthly_row_today" else "monthly_row_${day.date}"),
+    ) {
+        // Left indicator bar for Today (emerald) or Friday Jumu'ah (warm gold)
+        if (isToday || isFriday) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(if (isToday) colors.accentSolid else colors.fridayIndicator),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Single Combined Date + Day column (no duplicate Fri column!)
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 6.dp),
+                    .weight(1.22f)
+                    .padding(start = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier.weight(0.7f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = weekdayLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (isFriday || isToday) FontWeight.SemiBold else FontWeight.Normal,
-                        color = when {
-                            isToday -> colors.accent
-                            isFriday -> colors.foreground
-                            else -> colors.mutedForeground
-                        },
-                    )
-                }
-                PrayerSlot.entries.forEach { slot ->
-                    val formatted = formatter.formatCompactTableTime(day.timeFor(slot), timeFormat)
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = formatted,
-                            style = SalahSlMonoStyles.TableCell,
-                            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
-                            color = when {
-                                isToday && slot != PrayerSlot.SUNRISE -> colors.accent
-                                slot == PrayerSlot.SUNRISE -> colors.mutedForeground
-                                else -> colors.foreground
-                            },
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier.weight(0.6f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    IconButton(
-                        onClick = onCopyClick,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = if (isRowCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = "Copy prayer times for ${day.date}",
-                            tint = if (isRowCopied) colors.accent else colors.mutedForeground,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = dayNum,
+                    style = if (isCompact) SalahSlMonoStyles.CompactTableCell else SalahSlMonoStyles.TableCell,
+                    fontWeight = if (isToday || isFriday) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        isToday -> colors.accent
+                        isFriday -> colors.fridayIndicator
+                        else -> colors.foreground
+                    },
+                    maxLines = 1,
+                )
+                Text(
+                    text = weekday,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isToday || isFriday) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        isToday -> colors.accent
+                        isFriday -> colors.fridayIndicator
+                        else -> colors.mutedForeground
+                    },
+                    maxLines = 1,
+                )
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(horizontalScrollState)
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(DAY_COL_WIDTH)
-                        .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = weekdayLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (isFriday || isToday) FontWeight.SemiBold else FontWeight.Normal,
-                        color = when {
-                            isToday -> colors.accent
-                            isFriday -> colors.foreground
-                            else -> colors.mutedForeground
-                        },
-                    )
-                }
 
-                PrayerSlot.entries.forEach { slot ->
-                    val formatted = formatter.formatCompactTableTime(day.timeFor(slot), timeFormat)
-                    Box(
-                        modifier = Modifier
-                            .width(TIME_COL_WIDTH)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = formatted,
-                            style = SalahSlMonoStyles.TableCell,
-                            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
-                            color = when {
-                                isToday && slot != PrayerSlot.SUNRISE -> colors.accent
-                                slot == PrayerSlot.SUNRISE -> colors.mutedForeground
-                                else -> colors.foreground
-                            },
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier.width(COPY_COL_WIDTH),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    IconButton(
-                        onClick = onCopyClick,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = if (isRowCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = "Copy prayer times for ${day.date}",
-                            tint = if (isRowCopied) colors.accent else colors.mutedForeground,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+            // All 5 (or 6) Prayer Times fitting inside 100% width with zero AM/PM clutter
+            visibleSlots.forEach { slot ->
+                val formatted = formatter.formatTableTimeNoSuffix(day.timeFor(slot), slot, timeFormat)
+                Text(
+                    text = formatted,
+                    style = if (isCompact) SalahSlMonoStyles.CompactTableCell else SalahSlMonoStyles.TableCell,
+                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        isToday && slot != PrayerSlot.SUNRISE -> colors.accent
+                        slot == PrayerSlot.SUNRISE -> colors.mutedForeground.copy(alpha = 0.75f)
+                        isFriday -> colors.foreground
+                        else -> colors.foreground.copy(alpha = 0.92f)
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -850,9 +962,9 @@ private fun MonthlyEmptyOrErrorState(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = colors.card,
-            border = BorderStroke(1.dp, colors.border),
+            border = BorderStroke(0.75.dp, colors.border),
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
@@ -887,7 +999,7 @@ private fun MonthlyEmptyOrErrorState(
                 ) {
                     Button(
                         onClick = onRetry,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.primaryButtonBg,
                             contentColor = colors.primaryButtonFg,
@@ -904,7 +1016,7 @@ private fun MonthlyEmptyOrErrorState(
                     }
                     OutlinedButton(
                         onClick = onJumpToCurrentMonth,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {

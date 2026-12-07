@@ -82,13 +82,17 @@ data class AcjuLocation(
     val cities: List<String> = emptyList(),
     val fetchedAt: Long = 0L,
 ) {
+    val displayName: String
+        get() = normalizeLocationTitle(name)
+
     val subtitle: String
-        get() = districts.joinToString(" · ").ifBlank { slug }
+        get() = districts.map { normalizeLocationTitle(it) }.joinToString(" · ").ifBlank { normalizeLocationTitle(slug) }
 
     fun matchesQuery(rawQuery: String): Boolean {
         val q = rawQuery.trim().lowercase()
         if (q.isEmpty()) return true
         return name.lowercase().contains(q) ||
+            displayName.lowercase().contains(q) ||
             slug.lowercase().contains(q) ||
             districts.any { it.lowercase().contains(q) } ||
             cities.any { it.lowercase().contains(q) }
@@ -101,11 +105,31 @@ data class LocationResolution(
     val district: String?,
     val dsDivision: String?,
 ) {
+    val displayLocationName: String
+        get() = normalizeLocationTitle(locationName)
+
     val badgeLabel: String?
         get() = listOfNotNull(
-            dsDivision?.takeIf { it.isNotBlank() },
-            district?.takeIf { it.isNotBlank() && !it.equals(dsDivision, ignoreCase = true) },
+            dsDivision?.takeIf { it.isNotBlank() }?.let(::normalizeLocationTitle),
+            district?.takeIf { it.isNotBlank() && !it.equals(dsDivision, ignoreCase = true) }?.let(::normalizeLocationTitle),
         ).joinToString(", ").takeIf { it.isNotBlank() }
+}
+
+/**
+ * Normalizes API/slug district strings like "Batticaloa-ampara" or "nuwara-eliya" into
+ * crisp Title Case with proper en-dashes for compound ACJU zones (e.g. "Batticaloa–Ampara").
+ */
+fun normalizeLocationTitle(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return trimmed
+    // Split on hyphen/en-dash/em-dash while preserving compound zone en-dash
+    val dashParts = trimmed.split(Regex("\\s*[–—-]\\s*"))
+    val normalizedParts = dashParts.map { part ->
+        part.split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ") { word ->
+            word.lowercase().replaceFirstChar { ch -> ch.titlecase() }
+        }
+    }.filter { it.isNotBlank() }
+    return normalizedParts.joinToString("–")
 }
 
 data class MonthSyncMetadata(
@@ -142,14 +166,19 @@ data class UserPrefs(
     val isGpsResolved: Boolean = false,
     val timeFormat: TimeFormat = TimeFormat.H12,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val showHijriDate: Boolean = true,
+    val hijriOffsetDays: Int = 0, // -1, 0, +1
     val hasPromptedInitialGps: Boolean = false,
     val notificationPrefs: NotificationPrefs = NotificationPrefs(),
     val rateLimitBackoffUntilMs: Long = 0L,
 ) {
+    val displayLocationName: String
+        get() = normalizeLocationTitle(locationName)
+
     val resolutionBadge: String?
         get() = listOfNotNull(
-            resolvedDsDivision?.takeIf { it.isNotBlank() },
-            resolvedDistrict?.takeIf { it.isNotBlank() && !it.equals(resolvedDsDivision, ignoreCase = true) },
+            resolvedDsDivision?.takeIf { it.isNotBlank() }?.let(::normalizeLocationTitle),
+            resolvedDistrict?.takeIf { it.isNotBlank() && !it.equals(resolvedDsDivision, ignoreCase = true) }?.let(::normalizeLocationTitle),
         ).joinToString(", ").takeIf { it.isNotBlank() }
 
     companion object {
@@ -157,6 +186,12 @@ data class UserPrefs(
         const val DEFAULT_LOCATION_NAME = "Colombo"
     }
 }
+
+data class PrayerWindowProgress(
+    val previousLabel: String,
+    val nextLabel: String,
+    val progress: Float, // 0f..1f
+)
 
 sealed class NextPrayerStatus {
     data class UpcomingToday(
@@ -210,6 +245,11 @@ sealed class GpsFailure(
     data object NetworkUnavailable : GpsFailure(
         title = "Offline — GPS lookup unavailable",
         message = "Cannot resolve coordinates without internet. Cached Sri Lankan schedules remain active.",
+    )
+
+    data class ServiceError(val detail: String) : GpsFailure(
+        title = "Location lookup failed",
+        message = detail.ifBlank { "Unable to verify your district right now. Try again or select a region manually." },
     )
 }
 

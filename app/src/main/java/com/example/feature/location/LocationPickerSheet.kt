@@ -239,12 +239,9 @@ fun LocationPickerSheet(
                                     onDismiss()
                                 }
                                 .testTag("location_option_${loc.slug}"),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = if (isSelected) colors.accentFill else colors.card,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) colors.accentBorder else colors.border,
-                            ),
+                            border = if (isSelected) BorderStroke(1.dp, colors.accentBorder) else BorderStroke(0.75.dp, colors.border),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -258,7 +255,7 @@ fun LocationPickerSheet(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Text(
-                                        text = loc.name,
+                                        text = loc.displayName,
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (isSelected) colors.accent else colors.foreground,
                                     )

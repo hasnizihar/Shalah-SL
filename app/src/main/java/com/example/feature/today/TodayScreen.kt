@@ -3,6 +3,7 @@ package com.example.feature.today
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,18 +37,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Brightness4
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +65,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,9 +77,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -83,12 +96,12 @@ import com.example.R
 import com.example.core.common.PrayerFormatter
 import com.example.core.designsystem.SalahSlMonoStyles
 import com.example.core.designsystem.SalahSlTheme
-import com.example.core.designsystem.dashedBorder
 import com.example.core.time.ColomboTimeEngine
 import com.example.domain.model.DailyPrayerTimes
 import com.example.domain.model.GpsFailure
 import com.example.domain.model.NextPrayerStatus
 import com.example.domain.model.PrayerSlot
+import com.example.domain.model.PrayerWindowProgress
 import com.example.domain.model.TimeFormat
 import com.example.feature.TodayUiState
 import kotlinx.coroutines.delay
@@ -103,20 +116,34 @@ fun TodayScreen(
     onDismissGpsFailure: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
-    onToggleTimeFormat: (TimeFormat) -> Unit,
+    onToggleTimeFormat: (TimeFormat) -> Unit = {},
     onCopyDayTimes: (String) -> Unit,
     onShareDayTimes: (String) -> Unit,
+    onShareDayCard: ((DailyPrayerTimes, String?) -> Unit)? = null,
     onRetrySync: () -> Unit,
     onBrowseMonthlyArchive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
+    val haptics = LocalHapticFeedback.current
     var justCopied by remember { mutableStateOf(false) }
 
     LaunchedEffect(justCopied) {
         if (justCopied) {
             delay(2_000L)
             justCopied = false
+        }
+    }
+
+    val hijriLabel = remember(state.todayDate, state.userPrefs.showHijriDate, state.userPrefs.hijriOffsetDays) {
+        if (state.userPrefs.showHijriDate) {
+            formatter.formatHijriDate(
+                date = state.todayDate,
+                offsetDays = state.userPrefs.hijriOffsetDays,
+                includeYear = false,
+            ).takeIf { it.isNotBlank() }
+        } else {
+            null
         }
     }
 
@@ -127,24 +154,33 @@ fun TodayScreen(
         contentAlignment = Alignment.TopCenter,
     ) {
         val horizontalPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
-        val sectionGap = if (maxWidth >= 600.dp) 20.dp else 14.dp
+        val sectionGap = if (maxWidth >= 600.dp) 18.dp else 14.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 960.dp)
+                .widthIn(max = 840.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPadding, vertical = 16.dp),
+                .padding(horizontal = horizontalPadding, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(sectionGap),
         ) {
+            // 1. Streamlined Editorial Header + Merged Location/GPS Pill
             TodayHeaderSection(
                 state = state,
+                hijriLabel = hijriLabel,
                 formatter = formatter,
                 onOpenLocationPicker = onOpenLocationPicker,
-                onRequestGpsDetect = onRequestGpsDetect,
-                onRetrySync = onRetrySync,
+                onRequestGpsDetect = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onRequestGpsDetect()
+                },
+                onRetrySync = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onRetrySync()
+                },
             )
 
+            // 2. Contextual GPS Failure Notice (only when triggered)
             AnimatedVisibility(
                 visible = state.gpsFailure != null,
                 enter = fadeIn(tween(200)),
@@ -162,40 +198,48 @@ fun TodayScreen(
                 }
             }
 
+            // 3. Elevated Hero Countdown Card + Utility Row + Unified 6-Prayer Container
             if (state.todaySchedule != null) {
                 NextPrayerHeroBanner(
                     nextPrayer = state.nextPrayer,
+                    progress = state.prayerProgress,
                     timeFormat = state.userPrefs.timeFormat,
                     formatter = formatter,
                     onBrowseMonthlyArchive = onBrowseMonthlyArchive,
                 )
 
                 QuickActionStrip(
-                    timeFormat = state.userPrefs.timeFormat,
                     justCopied = justCopied,
                     onCopy = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val text = formatter.formatDailyPrayerTimesText(
-                            locationName = state.userPrefs.locationName,
+                            locationName = state.userPrefs.displayLocationName,
                             districtBadge = state.userPrefs.resolutionBadge,
                             schedule = state.todaySchedule,
                             format = state.userPrefs.timeFormat,
+                            hijriDateLabel = hijriLabel,
                         )
                         onCopyDayTimes(text)
                         justCopied = true
                     },
                     onShare = {
-                        val text = formatter.formatDailyPrayerTimesText(
-                            locationName = state.userPrefs.locationName,
-                            districtBadge = state.userPrefs.resolutionBadge,
-                            schedule = state.todaySchedule,
-                            format = state.userPrefs.timeFormat,
-                        )
-                        onShareDayTimes(text)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (onShareDayCard != null) {
+                            onShareDayCard(state.todaySchedule, hijriLabel)
+                        } else {
+                            val text = formatter.formatDailyPrayerTimesText(
+                                locationName = state.userPrefs.displayLocationName,
+                                districtBadge = state.userPrefs.resolutionBadge,
+                                schedule = state.todaySchedule,
+                                format = state.userPrefs.timeFormat,
+                                hijriDateLabel = hijriLabel,
+                            )
+                            onShareDayTimes(text)
+                        }
                     },
-                    onToggleFormat = onToggleTimeFormat,
                 )
 
-                DailyPrayerCardsGrid(
+                UnifiedPrayerScheduleCard(
                     schedule = state.todaySchedule,
                     nextPrayer = state.nextPrayer,
                     nowColombo = state.nowColombo,
@@ -214,29 +258,27 @@ fun TodayScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
+            // Minimal centered ACJU attribution at 40% opacity
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = 2.dp, bottom = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Source: ${stringResource(R.string.label_attribution_source)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedForeground,
+                    text = "Source: ACJU · All Ceylon Jamiyyathul Ulama",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.mutedForeground.copy(alpha = 0.45f),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodayHeaderSection(
     state: TodayUiState,
+    hijriLabel: String?,
     formatter: PrayerFormatter,
     onOpenLocationPicker: () -> Unit,
     onRequestGpsDetect: () -> Unit,
@@ -244,52 +286,91 @@ private fun TodayHeaderSection(
 ) {
     val colors = SalahSlTheme.colors
 
+    val syncStatusLabel = when {
+        state.isOfflineCachedMode -> "Offline"
+        state.currentMonthMeta != null -> "Synced"
+        else -> "Syncing…"
+    }
+
+    val metadataLine = buildList {
+        add(formatter.formatEditorialDate(state.todayDate))
+        if (!hijriLabel.isNullOrBlank()) add(hijriLabel)
+        add(syncStatusLabel)
+    }.joinToString(" · ")
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Responsive Title + Wrapping Date/SLT Clock Row + Refresh Action
+        // Editorial Title + Live SLT Clock + Refresh Action
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.today_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.foreground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                FlowRow(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = formatter.formatFullDate(state.todayDate),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedForeground,
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.foreground,
+                        maxLines = 1,
                     )
+                    // Subtle live tabular clock inline beside title
                     Box(
                         modifier = Modifier
                             .background(colors.secondary, CircleShape)
-                            .border(1.dp, colors.border, CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Text(
                             text = "${formatter.formatLiveClock(state.nowColombo, state.userPrefs.timeFormat)} SLT",
                             style = SalahSlMonoStyles.LiveClock,
-                            color = colors.foreground,
+                            color = colors.mutedForeground,
+                            maxLines = 1,
                             modifier = Modifier.testTag("live_colombo_clock"),
                         )
                     }
+                }
+
+                // Single subtle metadata line (Gregorian · Hijri · Synced)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.testTag("sync_freshness_indicator"),
+                ) {
+                    if (state.isOfflineCachedMode) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudOff,
+                            contentDescription = null,
+                            tint = colors.warningText,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(colors.accentSolid, CircleShape),
+                        )
+                    }
+                    Text(
+                        text = metadataLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.isOfflineCachedMode) colors.warningText else colors.mutedForeground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
             IconButton(
                 onClick = onRetrySync,
                 modifier = Modifier
+                    .size(44.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("refresh_today_button"),
             ) {
@@ -304,245 +385,150 @@ private fun TodayHeaderSection(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = "Refresh today's schedule",
                         tint = colors.mutedForeground,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
 
-        // Responsive Location Selector + GPS Trigger (Stacks cleanly on narrow mobile, inline on wider)
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val containerWidth = maxWidth
-            val isNarrowMobile = containerWidth < 380.dp
+        // Merged Location Picker Pill with Integrated GPS Target Button on Right Edge
+        MergedLocationPill(
+            locationName = state.userPrefs.displayLocationName,
+            resolutionBadge = state.userPrefs.resolutionBadge,
+            isGpsResolved = state.userPrefs.isGpsResolved,
+            isGpsDetecting = state.isGpsDetecting,
+            onOpenPicker = onOpenLocationPicker,
+            onRequestGps = onRequestGpsDetect,
+        )
+    }
+}
 
-            if (isNarrowMobile) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LocationSelectorCard(
-                        locationName = state.userPrefs.locationName,
-                        resolutionBadge = state.userPrefs.resolutionBadge,
-                        isGpsResolved = state.userPrefs.isGpsResolved,
-                        onClick = onOpenLocationPicker,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    GpsFullWidthButton(
-                        isDetecting = state.isGpsDetecting,
-                        onClick = onRequestGpsDetect,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            } else {
+@Composable
+private fun MergedLocationPill(
+    locationName: String,
+    resolutionBadge: String?,
+    isGpsResolved: Boolean,
+    isGpsDetecting: Boolean,
+    onOpenPicker: () -> Unit,
+    onRequestGps: () -> Unit,
+) {
+    val colors = SalahSlTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = colors.card,
+        border = BorderStroke(0.75.dp, colors.border),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .heightIn(min = 52.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Main clickable region selector area
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(onClick = onOpenPicker)
+                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
+                    .testTag("location_selector_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LocationSelectorCard(
-                        locationName = state.userPrefs.locationName,
-                        resolutionBadge = state.userPrefs.resolutionBadge,
-                        isGpsResolved = state.userPrefs.isGpsResolved,
-                        onClick = onOpenLocationPicker,
-                        modifier = Modifier.weight(1f),
+                    Icon(
+                        imageVector = Icons.Outlined.LocationOn,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp),
                     )
-                    if (containerWidth >= 520.dp) {
-                        GpsFullWidthButton(
-                            isDetecting = state.isGpsDetecting,
-                            onClick = onRequestGpsDetect,
-                            modifier = Modifier.widthIn(min = 160.dp),
-                        )
-                    } else {
-                        Surface(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = !state.isGpsDetecting, onClick = onRequestGpsDetect)
-                                .testTag("gps_detect_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = colors.card,
-                            border = BorderStroke(1.dp, colors.border),
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (state.isGpsDetecting) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
+                            Text(
+                                text = locationName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isGpsResolved) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(colors.accentFill, CircleShape)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.label_gps_resolved),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = colors.accent,
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.MyLocation,
-                                        contentDescription = stringResource(R.string.action_use_gps),
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        // Sync Freshness Indicator
-        val syncText = when {
-            state.isOfflineCachedMode && state.currentMonthMeta != null ->
-                "Offline · Cached ${formatter.formatRelativeSyncAge(state.currentMonthMeta.lastSyncedAt)}"
-            state.isOfflineCachedMode ->
-                "Offline · Using cached schedule"
-            state.currentMonthMeta != null ->
-                "Synced ${formatter.formatRelativeSyncAge(state.currentMonthMeta.lastSyncedAt)}"
-            else -> "Syncing ACJU schedule…"
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sync_freshness_indicator"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = if (state.isOfflineCachedMode) Icons.Outlined.CloudOff else Icons.Outlined.CloudDone,
-                contentDescription = null,
-                tint = if (state.isOfflineCachedMode) colors.warningText else colors.accent,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = syncText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (state.isOfflineCachedMode) colors.warningText else colors.mutedForeground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LocationSelectorCard(
-    locationName: String,
-    resolutionBadge: String?,
-    isGpsResolved: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = SalahSlTheme.colors
-    Surface(
-        modifier = modifier
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag("location_selector_button"),
-        shape = RoundedCornerShape(10.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.LocationOn,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = locationName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.foreground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (isGpsResolved) {
-                            Box(
-                                modifier = Modifier
-                                    .background(colors.accentFill, CircleShape)
-                                    .border(1.dp, colors.accentBorder, CircleShape)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.label_gps_resolved),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.accent,
-                                )
-                            }
+                        resolutionBadge?.let { badge ->
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.mutedForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    resolutionBadge?.let { badge ->
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.mutedForeground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-            }
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = "Change ACJU region",
-                tint = colors.mutedForeground,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun GpsFullWidthButton(
-    isDetecting: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = SalahSlTheme.colors
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = !isDetecting, onClick = onClick)
-            .testTag("gps_detect_button"),
-        shape = RoundedCornerShape(10.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (isDetecting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.accent,
-                )
-            } else {
                 Icon(
-                    imageVector = Icons.Outlined.MyLocation,
-                    contentDescription = null,
-                    tint = colors.accent,
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "Change ACJU region",
+                    tint = colors.mutedForeground,
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isDetecting) "Detecting…" else stringResource(R.string.action_use_gps),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.foreground,
-                maxLines = 1,
+
+            // Subtle inset hairline divider
+            VerticalDivider(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .fillMaxHeight(),
+                thickness = 1.dp,
+                color = colors.border,
             )
+
+            // Integrated GPS target action on the right edge of the pill
+            Box(
+                modifier = Modifier
+                    .width(52.dp)
+                    .fillMaxHeight()
+                    .clickable(enabled = !isGpsDetecting, onClick = onRequestGps)
+                    .testTag("gps_detect_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isGpsDetecting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accent,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.MyLocation,
+                        contentDescription = stringResource(R.string.action_use_gps),
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -562,7 +548,7 @@ private fun GpsFailureNoticeBanner(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("gps_failure_banner"),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.warningFill,
         border = BorderStroke(1.dp, colors.warningBorder),
     ) {
@@ -657,7 +643,10 @@ private fun GpsFailureNoticeBanner(
                             )
                         }
                     }
-                    GpsFailure.LocationUnavailable, GpsFailure.NetworkUnavailable -> {
+                    GpsFailure.LocationUnavailable,
+                    GpsFailure.NetworkUnavailable,
+                    is GpsFailure.ServiceError,
+                    -> {
                         TextButton(
                             onClick = onRetryGps,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -680,6 +669,7 @@ private fun GpsFailureNoticeBanner(
 @Composable
 private fun NextPrayerHeroBanner(
     nextPrayer: NextPrayerStatus?,
+    progress: PrayerWindowProgress?,
     timeFormat: TimeFormat,
     formatter: PrayerFormatter,
     onBrowseMonthlyArchive: () -> Unit,
@@ -697,28 +687,37 @@ private fun NextPrayerHeroBanner(
         label = "dot_alpha",
     )
 
-    val heroGradient = Brush.linearGradient(
-        colors = listOf(
-            colors.accentFill.copy(alpha = 0.16f),
-            colors.card,
-        ),
+    val glowColor = colors.accentSolid.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress?.progress ?: 0f,
+        animationSpec = tween(durationMillis = 500),
+        label = "prayer_window_progress",
     )
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("next_prayer_hero_card"),
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(18.dp),
+        color = colors.accentFill,
         border = BorderStroke(1.dp, colors.accentBorder),
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(heroGradient)
+                .drawBehind {
+                    // Soft top-right radial emerald ambient glow behind the countdown
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowColor, Color.Transparent),
+                            center = Offset(size.width * 0.88f, size.height * 0.14f),
+                            radius = size.width * 0.65f,
+                        ),
+                    )
+                }
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            val stackCountdown = maxWidth < 330.dp || fontScale > 1.25f
+            val stackCountdown = maxWidth < 310.dp || fontScale > 1.25f
 
             when (nextPrayer) {
                 is NextPrayerStatus.UpcomingToday -> {
@@ -727,12 +726,13 @@ private fun NextPrayerHeroBanner(
                         caption = if (nextPrayer.slot == PrayerSlot.SUNRISE) {
                             "FAJR WINDOW ENDS AT SUNRISE"
                         } else {
-                            "UPCOMING PRAYER"
+                            "NEXT PRAYER"
                         },
                         prayerName = nextPrayer.slot.label,
                         formattedTime = formatter.formatTime(nextPrayer.rawTime, timeFormat),
-                        remainingCaption = "in ${formatter.formatCountdownHuman(nextPrayer.remainingSeconds)}",
                         countdown = formatter.formatCountdown(nextPrayer.remainingSeconds),
+                        progress = progress,
+                        animatedProgress = animatedProgress,
                         stackVertically = stackCountdown,
                     )
                 }
@@ -740,11 +740,12 @@ private fun NextPrayerHeroBanner(
                 is NextPrayerStatus.TomorrowFajr -> {
                     HeroCountdownContent(
                         dotAlpha = dotAlpha,
-                        caption = "${stringResource(R.string.label_post_isha_header)} · Tomorrow (${formatter.formatShortDate(nextPrayer.tomorrowDate)})",
+                        caption = "TOMORROW · ${formatter.formatShortDate(nextPrayer.tomorrowDate).uppercase()}",
                         prayerName = "Fajr",
                         formattedTime = formatter.formatTime(nextPrayer.rawFajrTime, timeFormat),
-                        remainingCaption = "Tomorrow in",
                         countdown = formatter.formatCountdown(nextPrayer.remainingSeconds),
+                        progress = progress,
+                        animatedProgress = animatedProgress,
                         stackVertically = stackCountdown,
                     )
                 }
@@ -763,9 +764,9 @@ private fun NextPrayerHeroBanner(
                         )
                         OutlinedButton(
                             onClick = onBrowseMonthlyArchive,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, colors.border),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.accentBorder),
+                            modifier = Modifier.heightIn(min = 44.dp),
                         ) {
                             Text(
                                 text = "Browse monthly archive",
@@ -787,33 +788,36 @@ private fun HeroCountdownContent(
     caption: String,
     prayerName: String,
     formattedTime: String,
-    remainingCaption: String,
     countdown: String,
+    progress: PrayerWindowProgress?,
+    animatedProgress: Float,
     stackVertically: Boolean,
 ) {
     val colors = SalahSlTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .alpha(dotAlpha)
                     .background(colors.indicatorDot, CircleShape),
             )
             Text(
                 text = caption,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.accent,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
         if (stackVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -830,24 +834,12 @@ private fun HeroCountdownContent(
                         color = colors.accent,
                     )
                 }
-                HorizontalDivider(color = colors.accentBorder.copy(alpha = 0.4f))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = remainingCaption,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.mutedForeground,
-                    )
-                    Text(
-                        text = countdown,
-                        style = SalahSlMonoStyles.HeroCountdown,
-                        color = colors.foreground,
-                        modifier = Modifier.testTag("hero_countdown_text"),
-                    )
-                }
+                Text(
+                    text = countdown,
+                    style = SalahSlMonoStyles.HeroCountdown,
+                    color = colors.foreground,
+                    modifier = Modifier.testTag("hero_countdown_text"),
+                )
             }
         } else {
             Row(
@@ -868,17 +860,54 @@ private fun HeroCountdownContent(
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
+                // Single focal countdown metric — no redundant "in 4h 53m" caption above
+                Text(
+                    text = countdown,
+                    style = SalahSlMonoStyles.HeroCountdown,
+                    color = colors.foreground,
+                    modifier = Modifier.testTag("hero_countdown_text"),
+                )
+            }
+        }
+
+        // Slim elapsed-window progress bar
+        if (progress != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.accentSolid.copy(alpha = 0.16f),
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedProgress.coerceIn(0.03f, 1f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.accentSolid),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
-                        text = remainingCaption,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.mutedForeground,
+                        text = progress.previousLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.mutedForeground.copy(alpha = 0.8f),
                     )
                     Text(
-                        text = countdown,
-                        style = SalahSlMonoStyles.HeroCountdown,
-                        color = colors.foreground,
-                        modifier = Modifier.testTag("hero_countdown_text"),
+                        text = "${(animatedProgress * 100).toInt()}% elapsed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.mutedForeground.copy(alpha = 0.7f),
+                    )
+                    Text(
+                        text = progress.nextLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accent,
                     )
                 }
             }
@@ -888,58 +917,79 @@ private fun HeroCountdownContent(
 
 @Composable
 private fun QuickActionStrip(
-    timeFormat: TimeFormat,
     justCopied: Boolean,
     onCopy: () -> Unit,
     onShare: () -> Unit,
-    onToggleFormat: (TimeFormat) -> Unit,
 ) {
-    val fontScale = LocalDensity.current.fontScale
+    val colors = SalahSlTheme.colors
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val stackCompact = maxWidth < 360.dp || fontScale > 1.2f
-
-        if (stackCompact) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CopyActionButton(
-                        justCopied = justCopied,
-                        onClick = onCopy,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ShareActionButton(
-                        onClick = onShare,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                FormatSegmentedToggle(
-                    timeFormat = timeFormat,
-                    onToggleFormat = onToggleFormat,
-                    modifier = Modifier.fillMaxWidth(),
-                    equalWeight = true,
-                )
-            }
-        } else {
+    // Two clean, balanced tonal actions (12h/24h toggle lives cleanly in Settings)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onCopy)
+                .testTag("copy_times_button"),
+            shape = RoundedCornerShape(12.dp),
+            color = if (justCopied) colors.accentFill else colors.secondary,
+            border = if (justCopied) BorderStroke(1.dp, colors.accentBorder) else null,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CopyActionButton(
-                    justCopied = justCopied,
-                    onClick = onCopy,
-                    modifier = Modifier.weight(1f),
+                Icon(
+                    imageVector = if (justCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = if (justCopied) colors.accent else colors.foreground,
+                    modifier = Modifier.size(16.dp),
                 )
-                ShareActionButton(
-                    onClick = onShare,
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = if (justCopied) stringResource(R.string.action_copied) else "Copy Schedule",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (justCopied) colors.accent else colors.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                FormatSegmentedToggle(
-                    timeFormat = timeFormat,
-                    onToggleFormat = onToggleFormat,
-                    equalWeight = false,
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onShare)
+                .testTag("share_times_button"),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.secondary,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = "Share Card",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -947,134 +997,7 @@ private fun QuickActionStrip(
 }
 
 @Composable
-private fun CopyActionButton(
-    justCopied: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = SalahSlTheme.colors
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag("copy_times_button"),
-        shape = RoundedCornerShape(8.dp),
-        color = if (justCopied) colors.accentFill else colors.card,
-        border = BorderStroke(1.dp, if (justCopied) colors.accentBorder else colors.border),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (justCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = null,
-                tint = if (justCopied) colors.accent else colors.foreground,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (justCopied) {
-                    stringResource(R.string.action_copied)
-                } else {
-                    stringResource(R.string.action_copy_times)
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = if (justCopied) colors.accent else colors.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShareActionButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = SalahSlTheme.colors
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag("share_times_button"),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Share,
-                contentDescription = stringResource(R.string.action_share),
-                tint = colors.foreground,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.action_share),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.foreground,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FormatSegmentedToggle(
-    timeFormat: TimeFormat,
-    onToggleFormat: (TimeFormat) -> Unit,
-    modifier: Modifier = Modifier,
-    equalWeight: Boolean = false,
-) {
-    val colors = SalahSlTheme.colors
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .testTag("time_format_toggle"),
-        shape = RoundedCornerShape(8.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
-    ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TimeFormat.entries.forEach { option ->
-                val selected = timeFormat == option
-                Box(
-                    modifier = Modifier
-                        .then(if (equalWeight) Modifier.weight(1f) else Modifier)
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (selected) colors.secondary else Color.Transparent)
-                        .clickable { onToggleFormat(option) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colors.accent else colors.mutedForeground,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DailyPrayerCardsGrid(
+private fun UnifiedPrayerScheduleCard(
     schedule: DailyPrayerTimes,
     nextPrayer: NextPrayerStatus?,
     nowColombo: java.time.ZonedDateTime,
@@ -1082,34 +1005,39 @@ private fun DailyPrayerCardsGrid(
     timeEngine: ColomboTimeEngine,
     formatter: PrayerFormatter,
 ) {
+    val colors = SalahSlTheme.colors
     val activeSlot = (nextPrayer as? NextPrayerStatus.UpcomingToday)?.slot
+    val slots = PrayerSlot.entries
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // 3-tier responsive breakpoints matching UI_UX_THEME.md: 1 col mobile, 2 col tablet, 3 col wide
-        val columns = when {
-            maxWidth >= 820.dp -> 3
-            maxWidth >= 520.dp -> 2
-            else -> 1
-        }
-        val slots = PrayerSlot.entries
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("unified_prayer_list_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.card,
+        border = BorderStroke(0.75.dp, colors.border),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            slots.forEachIndexed { index, slot ->
+                val isNext = slot == activeSlot
+                val isPassed = timeEngine.isSlotPassed(schedule, slot, nowColombo)
+                val formattedTime = formatter.formatTime(schedule.timeFor(slot), timeFormat)
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            slots.chunked(columns).forEach { rowSlots ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rowSlots.forEach { slot ->
-                        PrayerSlotCard(
-                            slot = slot,
-                            formattedTime = formatter.formatTime(schedule.timeFor(slot), timeFormat),
-                            isNext = slot == activeSlot,
-                            isPassed = timeEngine.isSlotPassed(schedule, slot, nowColombo),
-                            modifier = Modifier.weight(1f),
+                UnifiedPrayerRow(
+                    slot = slot,
+                    formattedTime = formattedTime,
+                    isNext = isNext,
+                    isPassed = isPassed,
+                )
+
+                if (index < slots.lastIndex) {
+                    val nextIsHighlighted = slots[index + 1] == activeSlot
+                    if (!isNext && !nextIsHighlighted) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.75.dp,
+                            color = colors.border,
                         )
-                    }
-                    repeat(columns - rowSlots.size) {
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1118,171 +1046,181 @@ private fun DailyPrayerCardsGrid(
 }
 
 @Composable
-private fun PrayerSlotCard(
+private fun UnifiedPrayerRow(
     slot: PrayerSlot,
     formattedTime: String,
     isNext: Boolean,
     isPassed: Boolean,
-    modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
     val isSunrise = slot == PrayerSlot.SUNRISE
+    val rowAlpha = if (isPassed && !isNext) 0.48f else 1f
 
-    val bgColor = when {
+    val rowBg = when {
         isNext -> colors.accentFill
         isSunrise -> colors.sunriseSurface
-        else -> colors.card
+        else -> Color.Transparent
     }
 
-    val labelColor = when {
-        isNext -> colors.foreground
-        isPassed -> colors.mutedForeground
-        isSunrise -> colors.mutedForeground
-        else -> colors.foreground
-    }
-
-    val timeColor = when {
-        isNext -> colors.accent
-        isPassed -> colors.mutedForeground
-        isSunrise -> colors.mutedForeground
-        else -> colors.foreground
-    }
-
-    val shape = RoundedCornerShape(12.dp)
-    val cardModifier = modifier
-        .clip(shape)
-        .background(bgColor, shape)
-        .then(
-            if (isSunrise && !isNext) {
-                Modifier.dashedBorder(
-                    color = colors.border,
-                    cornerRadius = 12.dp,
-                    strokeWidth = 1.dp,
-                )
-            } else {
-                Modifier.border(
-                    width = 1.dp,
-                    color = if (isNext) colors.accentBorder else colors.border,
-                    shape = shape,
-                )
-            },
-        )
-        .padding(horizontal = 16.dp, vertical = 14.dp)
-        .semantics(mergeDescendants = true) {
-            contentDescription = buildString {
-                append("${slot.label} at $formattedTime")
-                if (isNext) append(", upcoming next prayer")
-                else if (isPassed) append(", passed")
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .height(IntrinsicSize.Min)
+            .semantics(mergeDescendants = true) {
+                contentDescription = buildString {
+                    append("${slot.label} at $formattedTime")
+                    if (isNext) append(", upcoming next prayer")
+                    else if (isPassed) append(", passed")
+                }
             }
-        }
-        .testTag("prayer_card_${slot.key}")
-
-    Row(
-        modifier = cardModifier,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .testTag("prayer_card_${slot.key}"),
     ) {
-        Column(
+        // 3dp glowing left emerald accent bar on active row
+        if (isNext) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(colors.accentSolid),
+            )
+        }
+
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .fillMaxWidth()
+                .alpha(rowAlpha)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (isSunrise) {
-                    Icon(
-                        imageVector = Icons.Outlined.WbTwilight,
-                        contentDescription = null,
-                        tint = if (isNext) colors.accent else colors.mutedForeground,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = slot.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Icon(
+                    imageVector = iconForSlot(slot),
+                    contentDescription = null,
+                    tint = when {
+                        isNext -> colors.accent
+                        isSunrise -> colors.mutedForeground
+                        else -> colors.mutedForeground
+                    },
+                    modifier = Modifier.size(18.dp),
                 )
-                if (isNext) {
-                    Box(
-                        modifier = Modifier
-                            .background(colors.accent.copy(alpha = 0.16f), CircleShape)
-                            .border(1.dp, colors.accentBorder, CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.label_next_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accent,
+                            text = slot.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSunrise && !isNext) colors.mutedForeground else colors.foreground,
                             maxLines = 1,
+                        )
+                        if (isNext) {
+                            Box(
+                                modifier = Modifier
+                                    .background(colors.accentSolid.copy(alpha = 0.18f), CircleShape)
+                                    .border(0.75.dp, colors.accentBorder, CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.label_next_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else if (isPassed) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(colors.accentSolid.copy(alpha = 0.7f), CircleShape),
+                            )
+                        }
+                    }
+
+                    if (isSunrise) {
+                        Text(
+                            text = stringResource(R.string.label_sunrise_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.mutedForeground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            if (isSunrise) {
-                Text(
-                    text = stringResource(R.string.label_sunrise_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedForeground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = formattedTime,
+                style = SalahSlMonoStyles.CardTime,
+                fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                color = when {
+                    isNext -> colors.accent
+                    isSunrise -> colors.mutedForeground
+                    else -> colors.foreground
+                },
+                maxLines = 1,
+            )
         }
-
-        Text(
-            text = formattedTime,
-            style = SalahSlMonoStyles.CardTime,
-            color = timeColor,
-            maxLines = 1,
-        )
     }
+}
+
+private fun iconForSlot(slot: PrayerSlot): ImageVector = when (slot) {
+    PrayerSlot.FAJR -> Icons.Outlined.NightsStay
+    PrayerSlot.SUNRISE -> Icons.Outlined.WbTwilight
+    PrayerSlot.DHUHR -> Icons.Outlined.WbSunny
+    PrayerSlot.ASR -> Icons.Outlined.LightMode
+    PrayerSlot.MAGHRIB -> Icons.Outlined.Brightness4
+    PrayerSlot.ISHA -> Icons.Outlined.DarkMode
 }
 
 @Composable
 private fun LoadingScheduleSkeleton() {
     val colors = SalahSlTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(112.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.card)
-                .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
+                .height(126.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.accentFill.copy(alpha = 0.6f),
+            border = BorderStroke(1.dp, colors.accentBorder),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.accent,
-                )
-                Text(
-                    text = "Fetching official ACJU timetable…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.mutedForeground,
-                )
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = "Fetching official ACJU timetable…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.mutedForeground,
+                    )
+                }
             }
         }
-        repeat(6) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.card)
-                    .border(1.dp, colors.border, RoundedCornerShape(12.dp)),
-            )
-        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.card,
+        ) {}
     }
 }
 
@@ -1299,9 +1237,9 @@ private fun MissingScheduleCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("missing_schedule_card"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = colors.card,
-        border = BorderStroke(1.dp, colors.border),
+        border = BorderStroke(0.75.dp, colors.border),
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -1333,7 +1271,7 @@ private fun MissingScheduleCard(
             ) {
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primaryButtonBg,
                         contentColor = colors.primaryButtonFg,
@@ -1344,7 +1282,7 @@ private fun MissingScheduleCard(
                 }
                 OutlinedButton(
                     onClick = onBrowseMonthly,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {

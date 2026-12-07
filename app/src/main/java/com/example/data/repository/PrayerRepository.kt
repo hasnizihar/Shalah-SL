@@ -115,16 +115,54 @@ class PrayerRepository(
                 is ApiResult.Success -> {
                     val parsed = runCatching { SalahSlJsonParser.parseLocationResolution(res.value) }.getOrNull()
                     if (parsed != null) {
-                        ApiResult.Success(parsed)
-                    } else {
-                        ApiResult.Failure(
-                            SalahSlApiError.AcjuLocationUnresolved("Could not resolve coordinates to an ACJU zone."),
-                        )
+                        return@withContext ApiResult.Success(parsed)
+                    }
+                    // Fallback to combined today-by-coords endpoint in case response schema differs
+                    resolveViaTodayByCoordsFallback(lat, lng) ?: ApiResult.Failure(
+                        SalahSlApiError.AcjuLocationUnresolved("Could not resolve coordinates to an ACJU zone."),
+                    )
+                }
+                is ApiResult.Failure -> {
+                    when (res.error) {
+                        is SalahSlApiError.LocationOutsideSriLanka,
+                        is SalahSlApiError.AcjuLocationUnresolved,
+                        is SalahSlApiError.NetworkError,
+                        is SalahSlApiError.RateLimitExceeded,
+                        -> res
+                        else -> resolveViaTodayByCoordsFallback(lat, lng) ?: res
                     }
                 }
-                is ApiResult.Failure -> res
             }
         }
+
+    private suspend fun resolveViaTodayByCoordsFallback(lat: Double, lng: Double): ApiResult<LocationResolution>? {
+        return when (val todayRes = safeApiCall { api.getTodayByCoords(lat, lng) }) {
+            is ApiResult.Success -> {
+                val parsed = runCatching { SalahSlJsonParser.parseLocationResolution(todayRes.value) }.getOrNull()
+                if (parsed != null) {
+                    // opportunistically cache today's schedule if included in the response
+                    runCatching {
+                        val payload = SalahSlJsonParser.parseSchedulePayload(todayRes.value, parsed.slug)
+                        if (payload.days.isNotEmpty()) {
+                            dao.upsertDailySchedules(payload.days.map { DailyPrayerTimesEntity.fromDomain(it) })
+                        }
+                    }
+                    ApiResult.Success(parsed)
+                } else {
+                    null
+                }
+            }
+            is ApiResult.Failure -> {
+                when (todayRes.error) {
+                    is SalahSlApiError.LocationOutsideSriLanka,
+                    is SalahSlApiError.AcjuLocationUnresolved,
+                    is SalahSlApiError.NetworkError,
+                    -> todayRes
+                    else -> null
+                }
+            }
+        }
+    }
 
     suspend fun syncMonthIfNeeded(
         slug: String,

@@ -19,6 +19,8 @@ data class WidgetSlotItem(
 data class SalahSlWidgetSnapshot(
     val locationLabel: String,
     val dateLabel: String,
+    val hijriFooterLabel: String,
+    val windowProgressPercent: Int,
     val heroCaption: String,
     val heroPrayerName: String,
     val heroTime: String,
@@ -45,13 +47,24 @@ class SalahSlWidgetSnapshotBuilder(
         now: ZonedDateTime = timeEngine.getSriLankaNow(),
     ): SalahSlWidgetSnapshot {
         val dateLabel = formatter.formatShortDate(now.toLocalDate())
-        val locationLabel = prefs.resolutionBadge?.let { "${prefs.locationName} · $it" }
-            ?: prefs.locationName
+        val cleanName = prefs.displayLocationName
+        val locationLabel = prefs.resolutionBadge?.let { "$cleanName · $it" } ?: cleanName
+        val hijriFooter = if (prefs.showHijriDate) {
+            formatter.formatHijriDate(
+                date = now.toLocalDate(),
+                offsetDays = prefs.hijriOffsetDays,
+                includeYear = false,
+            ).ifBlank { "ACJU · SLT" }
+        } else {
+            "ACJU · SLT"
+        }
 
         if (todaySchedule == null) {
             return SalahSlWidgetSnapshot(
                 locationLabel = locationLabel,
                 dateLabel = dateLabel,
+                hijriFooterLabel = hijriFooter,
+                windowProgressPercent = 0,
                 heroCaption = "OFFLINE CACHE EMPTY",
                 heroPrayerName = "Open SalahSL",
                 heroTime = "--:--",
@@ -63,6 +76,8 @@ class SalahSlWidgetSnapshotBuilder(
         }
 
         val next = timeEngine.resolveNextPrayer(todaySchedule, tomorrowSchedule, now)
+        val windowProgress = timeEngine.computePrayerWindowProgress(todaySchedule, tomorrowSchedule, next, now)
+        val progressPercent = ((windowProgress?.progress ?: 0f) * 100f).toInt().coerceIn(0, 100)
         val activeSlot = (next as? NextPrayerStatus.UpcomingToday)?.slot
 
         val (caption, name, time, remaining) = when (next) {
@@ -104,6 +119,8 @@ class SalahSlWidgetSnapshotBuilder(
         return SalahSlWidgetSnapshot(
             locationLabel = locationLabel,
             dateLabel = dateLabel,
+            hijriFooterLabel = hijriFooter,
+            windowProgressPercent = progressPercent,
             heroCaption = caption,
             heroPrayerName = name,
             heroTime = time,

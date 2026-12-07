@@ -32,6 +32,8 @@ class UserPreferencesStore(private val context: Context) {
         val IS_GPS_RESOLVED = booleanPreferencesKey("is_gps_resolved")
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val SHOW_HIJRI_DATE = booleanPreferencesKey("show_hijri_date")
+        val HIJRI_OFFSET_DAYS = intPreferencesKey("hijri_offset_days")
         val HAS_PROMPTED_INITIAL_GPS = booleanPreferencesKey("has_prompted_initial_gps")
         val NOTIF_MASTER = booleanPreferencesKey("notif_master_enabled")
         val NOTIF_SLOTS = stringSetPreferencesKey("notif_enabled_slots")
@@ -60,6 +62,8 @@ class UserPreferencesStore(private val context: Context) {
             isGpsResolved = prefs[Keys.IS_GPS_RESOLVED] ?: false,
             timeFormat = TimeFormat.fromWire(prefs[Keys.TIME_FORMAT]),
             themeMode = ThemeMode.fromWire(prefs[Keys.THEME_MODE]),
+            showHijriDate = prefs[Keys.SHOW_HIJRI_DATE] ?: true,
+            hijriOffsetDays = (prefs[Keys.HIJRI_OFFSET_DAYS] ?: 0).coerceIn(-1, 1),
             hasPromptedInitialGps = prefs[Keys.HAS_PROMPTED_INITIAL_GPS] ?: false,
             notificationPrefs = NotificationPrefs(
                 masterEnabled = prefs[Keys.NOTIF_MASTER] ?: false,
@@ -95,6 +99,14 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.salahSlDataStore.edit { it[Keys.THEME_MODE] = mode.wireValue }
+    }
+
+    suspend fun setShowHijriDate(enabled: Boolean) {
+        context.salahSlDataStore.edit { it[Keys.SHOW_HIJRI_DATE] = enabled }
+    }
+
+    suspend fun setHijriOffsetDays(offsetDays: Int) {
+        context.salahSlDataStore.edit { it[Keys.HIJRI_OFFSET_DAYS] = offsetDays.coerceIn(-1, 1) }
     }
 
     suspend fun markInitialGpsPrompted() {

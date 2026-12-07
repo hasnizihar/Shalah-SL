@@ -62,10 +62,10 @@ class SalahSlWidgetProvider : AppWidgetProvider() {
 }
 
 object SalahSlWidgetUpdater {
-    private val COLOR_FOREGROUND = Color.parseColor("#FFF5F5F5")
+    private val COLOR_FOREGROUND = Color.parseColor("#FFF3F6F4")
     private val COLOR_ACCENT = Color.parseColor("#FF34D399")
-    private val COLOR_MUTED = Color.parseColor("#FFA1A1AA")
-    private val COLOR_PASSED = Color.parseColor("#FF63636B")
+    private val COLOR_MUTED = Color.parseColor("#FF93A19B")
+    private val COLOR_PASSED = Color.parseColor("#FF8C9E96") // ~58% luminance for crisp outdoor legibility
 
     fun updateAllAsync(context: Context) {
         val appContext = context.applicationContext
@@ -150,6 +150,8 @@ object SalahSlWidgetUpdater {
             views.setTextViewText(R.id.widget_next_name, snapshot.heroPrayerName)
             views.setTextViewText(R.id.widget_next_time, snapshot.heroTime)
             views.setTextViewText(R.id.widget_next_remaining, snapshot.heroRemaining)
+            views.setProgressBar(R.id.widget_window_progress, 100, snapshot.windowProgressPercent, false)
+            views.setTextViewText(R.id.widget_hijri_footer, snapshot.hijriFooterLabel)
 
             snapshot.slots.forEach { item ->
                 val ids = slotViewIds(item.slot) ?: return@forEach

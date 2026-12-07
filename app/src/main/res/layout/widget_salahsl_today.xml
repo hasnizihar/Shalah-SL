@@ -4,10 +4,11 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_card"
+    android:gravity="center_vertical"
     android:orientation="vertical"
     android:padding="12dp">
 
-    <!-- Top Header: Region + Date + Refresh -->
+    <!-- Top Header: Normalized Region + Date + Refresh -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -22,7 +23,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Colombo"
-            android:textColor="#FFF5F5F5"
+            android:textColor="#FFF3F6F4"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -32,7 +33,7 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
             android:text="Sri Lanka"
-            android:textColor="#FFA1A1AA"
+            android:textColor="#FF93A19B"
             android:textSize="11sp" />
 
         <TextView
@@ -54,7 +55,7 @@
         android:id="@+id/widget_hero_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="7dp"
         android:background="@drawable/widget_bg_hero"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -81,7 +82,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Open SalahSL"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="17sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -108,7 +109,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:text="Tap to sync"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
@@ -118,7 +119,7 @@
         android:id="@+id/widget_strip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="7dp"
         android:orientation="horizontal">
 
         <!-- Fajr -->
@@ -138,7 +139,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Fajr"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
@@ -148,7 +149,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="--:--"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -170,7 +171,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Dhuhr"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
@@ -180,7 +181,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="--:--"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -202,7 +203,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Asr"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
@@ -212,7 +213,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="--:--"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -234,7 +235,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Maghrib"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
@@ -244,7 +245,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="--:--"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -265,7 +266,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Isha"
-                android:textColor="#FFA1A1AA"
+                android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
@@ -275,9 +276,39 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="--:--"
-                android:textColor="#FFF5F5F5"
+                android:textColor="#FFF3F6F4"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom Progress Bar + Hijri Date Footer (eliminates wasted bottom padding) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ProgressBar
+            android:id="@+id/widget_window_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="0dp"
+            android:layout_height="4dp"
+            android:layout_marginEnd="10dp"
+            android:layout_weight="1"
+            android:max="100"
+            android:progress="35"
+            android:progressDrawable="@drawable/widget_progress_drawable" />
+
+        <TextView
+            android:id="@+id/widget_hijri_footer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="ACJU · SLT"
+            android:textColor="#FF93A19B"
+            android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

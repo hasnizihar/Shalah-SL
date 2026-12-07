@@ -125,6 +125,54 @@ class ColomboTimeEngine(
         return !slotTime.isAfter(now)
     }
 
+    /**
+     * Computes the elapsed fraction (0f..1f) between the immediately preceding prayer/window
+     * boundary and the upcoming prayer (e.g., Sunrise -> Dhuhr, or Isha -> Tomorrow Fajr).
+     */
+    fun computePrayerWindowProgress(
+        todaySchedule: DailyPrayerTimes?,
+        tomorrowSchedule: DailyPrayerTimes?,
+        nextStatus: NextPrayerStatus?,
+        now: ZonedDateTime = getSriLankaNow(),
+    ): com.example.domain.model.PrayerWindowProgress? {
+        if (todaySchedule == null || nextStatus == null) return null
+        val today = todaySchedule.localDateOrNull() ?: now.toLocalDate()
+
+        return when (nextStatus) {
+            is NextPrayerStatus.UpcomingToday -> {
+                val slots = PrayerSlot.entries
+                val idx = slots.indexOf(nextStatus.slot)
+                val (prevLabel, startZdt) = if (idx > 0) {
+                    val prevSlot = slots[idx - 1]
+                    val start = toZonedDateTime(today, todaySchedule.timeFor(prevSlot)) ?: return null
+                    prevSlot.label to start
+                } else {
+                    // Before Fajr: approximate window from yesterday's Isha time (same clock time - 1 day)
+                    val ishaTime = parsePrayerTime(todaySchedule.isha) ?: LocalTime.of(19, 15)
+                    "Isha" to ZonedDateTime.of(today.minusDays(1), ishaTime, sriLankaZone)
+                }
+                val totalSec = Duration.between(startZdt, nextStatus.targetDateTime).seconds.coerceAtLeast(1L)
+                val elapsedSec = Duration.between(startZdt, now).seconds.coerceIn(0L, totalSec)
+                com.example.domain.model.PrayerWindowProgress(
+                    previousLabel = prevLabel,
+                    nextLabel = nextStatus.slot.label,
+                    progress = (elapsedSec.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f),
+                )
+            }
+            is NextPrayerStatus.TomorrowFajr -> {
+                val startZdt = toZonedDateTime(today, todaySchedule.isha) ?: return null
+                val totalSec = Duration.between(startZdt, nextStatus.targetDateTime).seconds.coerceAtLeast(1L)
+                val elapsedSec = Duration.between(startZdt, now).seconds.coerceIn(0L, totalSec)
+                com.example.domain.model.PrayerWindowProgress(
+                    previousLabel = "Isha",
+                    nextLabel = "Fajr",
+                    progress = (elapsedSec.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f),
+                )
+            }
+            is NextPrayerStatus.TomorrowUnavailable -> null
+        }
+    }
+
     companion object {
         val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     }
