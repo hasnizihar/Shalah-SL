@@ -31,11 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Widgets
@@ -749,7 +749,7 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Icon(
-                                        imageVector = Icons.Outlined.OpenInNew,
+                                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                         contentDescription = "Open SalahSL web reference",
                                         tint = colors.accent,
                                         modifier = Modifier.size(16.dp),

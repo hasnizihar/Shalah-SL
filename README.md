@@ -31,7 +31,7 @@ An offline-first, minimalist Android prayer times app for Sri Lanka built with *
 ## Building from Source
 
 ### Prerequisites
-- Android Studio Ladybug+ or JDK 17 + Android SDK (Compile SDK 36, Min SDK 24)
+- Android Studio Ladybug+ or JDK 21 + Android SDK (Compile SDK 36, Min SDK 24)
 
 ### Commands
 

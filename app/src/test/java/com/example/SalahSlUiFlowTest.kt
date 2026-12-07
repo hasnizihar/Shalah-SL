@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.core.common.PrayerFormatter
 import com.example.core.designsystem.SalahSlTheme
@@ -128,12 +129,12 @@ class SalahSlUiFlowTest {
 
         composeRule.onNodeWithTag("next_prayer_hero_card").assertIsDisplayed()
         composeRule.onNodeWithTag("hero_countdown_text").assertTextContains("01:04:00")
-        composeRule.onNodeWithTag("prayer_card_fajr").assertIsDisplayed()
-        composeRule.onNodeWithTag("prayer_card_sunrise").assertIsDisplayed()
-        composeRule.onNodeWithTag("prayer_card_dhuhr").assertIsDisplayed()
-        composeRule.onNodeWithTag("prayer_card_isha").assertIsDisplayed()
+        composeRule.onNodeWithTag("prayer_card_fajr").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("prayer_card_sunrise").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("prayer_card_dhuhr").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("prayer_card_isha").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("copy_times_button").performClick()
+        composeRule.onNodeWithTag("copy_times_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         val payload = copiedPayload
@@ -243,9 +244,9 @@ class SalahSlUiFlowTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("sync_full_year_button").performClick()
-        composeRule.onNodeWithTag("pin_widget_button").performClick()
-        composeRule.onNodeWithTag("app_version_note").assertExists()
+        composeRule.onNodeWithTag("sync_full_year_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pin_widget_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("app_version_note").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
 
         assertTrue(syncTriggered)
