@@ -16,27 +16,27 @@
     <string name="action_dismiss">Dismiss</string>
     <string name="action_open_pdf">Open Monthly PDF</string>
     <string name="action_current_month">Current month</string>
-    <string name="action_sync_full_year">Sync Full Year</string>
+    <string name="action_sync_full_year">Sync All 12 Months</string>
     <string name="action_send_test_alert">Send Test Alert</string>
 
     <string name="label_next_badge">Next</string>
     <string name="label_today_badge">Today</string>
     <string name="label_gps_resolved">GPS</string>
-    <string name="label_sunrise_subtitle">Fajr window ends</string>
+    <string name="label_sunrise_subtitle">Fajr ends</string>
     <string name="label_post_isha_header">Today\'s prayers complete</string>
-    <string name="label_attribution_source">All Ceylon Jamiyyathul Ulama (ACJU)</string>
+    <string name="label_attribution_source">ACJU Sri Lanka</string>
 
-    <string name="location_picker_title">Select ACJU Region</string>
-    <string name="location_picker_search_hint">Search district, city, or zone…</string>
+    <string name="location_picker_title">Select Region</string>
+    <string name="location_picker_search_hint">Search district or city…</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_display_section">Display</string>
     <string name="settings_notifications_section">Prayer Alerts</string>
     <string name="settings_offline_section">Offline Schedules</string>
-    <string name="settings_about_section">Source &amp; Privacy</string>
-    <string name="privacy_disclosure_text">SalahSL is completely account-free. Your location is only read on-demand when you tap GPS detection to match your Sri Lankan ACJU district via the SalahSL API—never tracked in the background and never stored on a server.</string>
-    <string name="battery_optimization_note">For punctual alerts while your phone is asleep (Doze mode), ensure exact alarms are allowed and SalahSL is not restricted by battery saver.</string>
-    <string name="widget_description">Next Sri Lanka ACJU prayer countdown and daily 5-prayer strip.</string>
+    <string name="settings_about_section">About</string>
+    <string name="privacy_disclosure_text">Account-free. Location is used only on demand to match your ACJU zone.</string>
+    <string name="battery_optimization_note">Allow exact alarms for punctual alerts.</string>
+    <string name="widget_description">Next prayer countdown and daily strip.</string>
     <string name="widget_refresh_desc">Refresh prayer times widget</string>
     <string name="settings_widget_section">Home Screen Widget</string>
     <string name="action_pin_widget">Add Widget to Home Screen</string>

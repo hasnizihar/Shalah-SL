@@ -195,27 +195,15 @@ fun MonthlyScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Text(
+                    text = "Monthly",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.foreground,
+                    maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp),
-                ) {
-                    Text(
-                        text = "Monthly",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.foreground,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = state.metadata?.let {
-                            "${it.dayCount}/${it.expectedDays} days · Synced ${formatter.formatRelativeSyncAge(it.lastSyncedAt)}"
-                        } ?: "Official ACJU timetable",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedForeground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -978,17 +966,13 @@ private fun MonthlyEmptyOrErrorState(
                     modifier = Modifier.size(32.dp),
                 )
                 Text(
-                    text = if (isDataNotAvailable) {
-                        "${formatter.formatMonthYear(year, month)} is not published yet"
-                    } else {
-                        "No cached data for ${formatter.formatMonthYear(year, month)}"
-                    },
+                    text = "No cached data for ${formatter.formatMonthYear(year, month)}",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.foreground,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = errorMessage ?: "Try syncing again when online, or browse your cached months.",
+                    text = errorMessage ?: "Sync online to view this month.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.mutedForeground,
                     textAlign = TextAlign.Center,

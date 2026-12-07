@@ -105,12 +105,11 @@ object SalahSlWidgetUpdater {
         val container = app.container
         val prefs = container.prefsStore.getUserPrefsOnce()
         val now = container.timeEngine.getSriLankaNow()
-        val todayStr = container.timeEngine.dateStr(now.toLocalDate())
-        val tomorrowStr = container.timeEngine.dateStr(now.toLocalDate().plusDays(1))
+        val todayDate = now.toLocalDate()
+        val tomorrowDate = todayDate.plusDays(1)
 
-        val dao = container.database.salahSlDao()
-        val todaySchedule = dao.getDayOnce(prefs.slug, todayStr)?.toDomain()
-        val tomorrowSchedule = dao.getDayOnce(prefs.slug, tomorrowStr)?.toDomain()
+        val todaySchedule = container.repository.getDayPerpetualOnce(prefs.slug, todayDate)
+        val tomorrowSchedule = container.repository.getDayPerpetualOnce(prefs.slug, tomorrowDate)
 
         val snapshot = SalahSlWidgetSnapshotBuilder(container.timeEngine, container.formatter).build(
             prefs = prefs,

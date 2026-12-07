@@ -58,6 +58,34 @@ interface SalahSlDao {
     @Query("SELECT COUNT(*) FROM daily_prayer_times WHERE slug = :slug AND year = :year")
     fun observeCachedDayCountForYear(slug: String, year: Int): Flow<Int>
 
+    @Query(
+        "SELECT * FROM daily_prayer_times WHERE slug = :slug AND month = :month ORDER BY year DESC, date ASC",
+    )
+    fun observeMonthPerpetual(slug: String, month: Int): Flow<List<DailyPrayerTimesEntity>>
+
+    @Query(
+        "SELECT * FROM daily_prayer_times WHERE slug = :slug AND month = :month ORDER BY year DESC, date ASC",
+    )
+    suspend fun getMonthPerpetualOnce(slug: String, month: Int): List<DailyPrayerTimesEntity>
+
+    @Query(
+        "SELECT * FROM month_sync_metadata WHERE slug = :slug AND month = :month ORDER BY isComplete DESC, lastSyncedAt DESC LIMIT 1",
+    )
+    fun observeMonthMetadataPerpetual(slug: String, month: Int): Flow<MonthSyncMetadataEntity?>
+
+    @Query(
+        "SELECT * FROM month_sync_metadata WHERE slug = :slug AND month = :month ORDER BY isComplete DESC, lastSyncedAt DESC LIMIT 1",
+    )
+    suspend fun getMonthMetadataPerpetualOnce(slug: String, month: Int): MonthSyncMetadataEntity?
+
+    @Query(
+        "SELECT * FROM month_sync_metadata WHERE slug = :slug ORDER BY month ASC, lastSyncedAt DESC",
+    )
+    fun observeAllMetadataForSlug(slug: String): Flow<List<MonthSyncMetadataEntity>>
+
+    @Query("SELECT COUNT(DISTINCT substr(date, 6, 5)) FROM daily_prayer_times WHERE slug = :slug")
+    fun observeDistinctCalendarDayCount(slug: String): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMonthMetadata(metadata: MonthSyncMetadataEntity)
 

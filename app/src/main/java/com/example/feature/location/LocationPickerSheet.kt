@@ -92,18 +92,11 @@ fun LocationPickerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
-                    Text(
-                        text = stringResource(R.string.location_picker_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.foreground,
-                    )
-                    Text(
-                        text = "${locations.size} official Sri Lanka ACJU zones",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedForeground,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.location_picker_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.foreground,
+                )
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("close_location_picker_button"),

@@ -258,7 +258,6 @@ fun TodayScreen(
                 )
             }
 
-            // Minimal centered ACJU attribution at 40% opacity
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -266,7 +265,7 @@ fun TodayScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Source: ACJU · All Ceylon Jamiyyathul Ulama",
+                    text = "ACJU",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedForeground.copy(alpha = 0.45f),
                 )
@@ -286,16 +285,10 @@ private fun TodayHeaderSection(
 ) {
     val colors = SalahSlTheme.colors
 
-    val syncStatusLabel = when {
-        state.isOfflineCachedMode -> "Offline"
-        state.currentMonthMeta != null -> "Synced"
-        else -> "Syncing…"
-    }
-
     val metadataLine = buildList {
         add(formatter.formatEditorialDate(state.todayDate))
         if (!hijriLabel.isNullOrBlank()) add(hijriLabel)
-        add(syncStatusLabel)
+        if (state.isOfflineCachedMode) add("Offline")
     }.joinToString(" · ")
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -724,7 +717,7 @@ private fun NextPrayerHeroBanner(
                     HeroCountdownContent(
                         dotAlpha = dotAlpha,
                         caption = if (nextPrayer.slot == PrayerSlot.SUNRISE) {
-                            "FAJR WINDOW ENDS AT SUNRISE"
+                            "SUNRISE"
                         } else {
                             "NEXT PRAYER"
                         },
@@ -897,12 +890,7 @@ private fun HeroCountdownContent(
                     Text(
                         text = progress.previousLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.mutedForeground.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = "${(animatedProgress * 100).toInt()}% elapsed",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.mutedForeground.copy(alpha = 0.7f),
+                        color = colors.mutedForeground.copy(alpha = 0.75f),
                     )
                     Text(
                         text = progress.nextLabel,
@@ -1147,16 +1135,6 @@ private fun UnifiedPrayerRow(
                             )
                         }
                     }
-
-                    if (isSunrise) {
-                        Text(
-                            text = stringResource(R.string.label_sunrise_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.mutedForeground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
 
@@ -1252,16 +1230,12 @@ private fun MissingScheduleCard(
                 modifier = Modifier.size(28.dp),
             )
             Text(
-                text = if (isDataNotAvailable) {
-                    "Schedule not yet published"
-                } else {
-                    "Unable to load today's timetable"
-                },
+                text = "Schedule unavailable",
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.foreground,
             )
             Text(
-                text = errorMessage ?: "Connect to the internet once to sync this month's official ACJU timetable for offline use.",
+                text = errorMessage ?: "Connect once to sync offline prayer times.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.mutedForeground,
             )

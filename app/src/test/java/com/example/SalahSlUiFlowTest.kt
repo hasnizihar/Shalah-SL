@@ -245,6 +245,7 @@ class SalahSlUiFlowTest {
 
         composeRule.onNodeWithTag("sync_full_year_button").performClick()
         composeRule.onNodeWithTag("pin_widget_button").performClick()
+        composeRule.onNodeWithTag("app_version_note").assertExists()
         composeRule.waitForIdle()
 
         assertTrue(syncTriggered)

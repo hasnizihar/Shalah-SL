@@ -258,7 +258,8 @@ class SalahSlViewModel(
             MonthlyFlags(l, e, d, h?.availableYears.orEmpty())
         },
     ) { core, flags ->
-        val years = (flags.availableYears + core.today.year + core.year).distinct().sorted()
+        val perpetualWindow = ((core.today.year - 2)..(core.today.year + 5)).toList()
+        val years = (perpetualWindow + flags.availableYears + core.year).distinct().sorted()
         MonthlyUiState(
             selectedYear = core.year,
             selectedMonth = core.month,

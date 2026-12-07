@@ -32,12 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Widgets
@@ -67,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.core.common.PrayerFormatter
 import com.example.core.designsystem.SalahSlMonoStyles
@@ -189,20 +188,20 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.foreground,
                                         )
-                                        val preview = formatter.formatHijriDate(
-                                            date = todayDate,
-                                            offsetDays = state.userPrefs.hijriOffsetDays,
-                                            includeYear = true,
-                                        )
-                                        Text(
-                                            text = if (state.userPrefs.showHijriDate && preview.isNotBlank()) {
-                                                preview
-                                            } else {
-                                                "Show Islamic date in Today & Monthly"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (state.userPrefs.showHijriDate) colors.accent else colors.mutedForeground,
-                                        )
+                                        if (state.userPrefs.showHijriDate) {
+                                            val preview = formatter.formatHijriDate(
+                                                date = todayDate,
+                                                offsetDays = state.userPrefs.hijriOffsetDays,
+                                                includeYear = true,
+                                            )
+                                            if (preview.isNotBlank()) {
+                                                Text(
+                                                    text = preview,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.accent,
+                                                )
+                                            }
+                                        }
                                     }
                                     SlimSwitch(
                                         checked = state.userPrefs.showHijriDate,
@@ -221,7 +220,7 @@ fun SettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Moon-sighting offset",
+                                            text = "Offset",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.mutedForeground,
                                         )
@@ -266,17 +265,13 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         color = colors.foreground,
                                     )
-                                    Text(
-                                        text = if (notif.masterEnabled) {
-                                            val activeCount = notif.enabledSlots.size
-                                            state.scheduledAlarmsCount?.let { "$activeCount of 6 active · $it alerts queued" }
-                                                ?: "$activeCount of 6 active · 10-day rolling window"
-                                        } else {
-                                            "Scheduled on-device from cached ACJU times"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.mutedForeground,
-                                    )
+                                    if (notif.masterEnabled) {
+                                        Text(
+                                            text = "${notif.enabledSlots.size} of 6 active",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.accent,
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 SlimSwitch(
@@ -290,23 +285,17 @@ fun SettingsScreen(
                             }
 
                             if (notif.masterEnabled) {
-                                // Interactive Android 12+ Exact Alarm Banner with clear "Allow >" affordance
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                // Show exact alarm action only when permission is needed
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !state.canScheduleExactAlarms) {
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .clickable(
-                                                enabled = !state.canScheduleExactAlarms,
-                                                onClick = onOpenExactAlarmSettings,
-                                            )
+                                            .clickable(onClick = onOpenExactAlarmSettings)
                                             .testTag("exact_alarm_banner"),
                                         shape = RoundedCornerShape(10.dp),
-                                        color = if (state.canScheduleExactAlarms) colors.accentFill else colors.warningFill,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (state.canScheduleExactAlarms) colors.accentBorder else colors.warningBorder,
-                                        ),
+                                        color = colors.warningFill,
+                                        border = BorderStroke(1.dp, colors.warningBorder),
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -321,37 +310,31 @@ fun SettingsScreen(
                                                 Icon(
                                                     imageVector = Icons.Outlined.Alarm,
                                                     contentDescription = null,
-                                                    tint = if (state.canScheduleExactAlarms) colors.accent else colors.warningText,
+                                                    tint = colors.warningText,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                                 Text(
-                                                    text = if (state.canScheduleExactAlarms) {
-                                                        "Exact alarms active · Restores on reboot"
-                                                    } else {
-                                                        "Inexact fallback · Enable Exact Alarms for minute accuracy"
-                                                    },
+                                                    text = "Enable Exact Alarms",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (state.canScheduleExactAlarms) colors.accent else colors.warningText,
+                                                    color = colors.warningText,
                                                 )
                                             }
-                                            if (!state.canScheduleExactAlarms) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.padding(start = 6.dp),
-                                                ) {
-                                                    Text(
-                                                        text = "Allow",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = colors.warningText,
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                                        contentDescription = null,
-                                                        tint = colors.warningText,
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 6.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Allow",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.warningText,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    tint = colors.warningText,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
                                             }
                                         }
                                     }
@@ -359,24 +342,13 @@ fun SettingsScreen(
 
                                 HorizontalDivider(color = colors.border, thickness = 0.75.dp)
 
-                                // Compact 2×3 Interactive Prayer Chip Grid (eliminates 6 tall stacked rows!)
+                                // Compact 2×3 Interactive Prayer Chip Grid
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Enabled prayers",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.foreground,
-                                        )
-                                        Text(
-                                            text = "${notif.enabledSlots.size} of 6 active",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.accent,
-                                        )
-                                    }
+                                    Text(
+                                        text = "Enabled prayers",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.foreground,
+                                    )
 
                                     PrayerSlot.entries.chunked(3).forEach { rowSlots ->
                                         Row(
@@ -519,25 +491,6 @@ fun SettingsScreen(
                                         color = colors.accent,
                                     )
                                 }
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.BatteryAlert,
-                                        contentDescription = null,
-                                        tint = colors.mutedForeground.copy(alpha = 0.8f),
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(14.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.battery_optimization_note),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.mutedForeground,
-                                    )
-                                }
                             }
                         }
                     }
@@ -560,7 +513,7 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${state.userPrefs.displayLocationName} · $currentYear",
+                                        text = state.userPrefs.displayLocationName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.foreground,
@@ -575,9 +528,9 @@ fun SettingsScreen(
                                 }
                                 Text(
                                     text = if (state.offlineSummary != null) {
-                                        "$completeMonths/12 complete months · $cachedDays days cached"
+                                        "$completeMonths/12 months · $cachedDays days"
                                     } else {
-                                        "No offline data cached yet"
+                                        "Not synced yet"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.mutedForeground,
@@ -603,7 +556,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // Saturated Emerald Primary CTA (fixes stark white button)
+                            // Saturated Emerald Primary CTA (year-agnostic annual schedule)
                             Button(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -630,7 +583,7 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Validating & syncing $currentYear…",
+                                        text = "Syncing annual schedule…",
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 } else {
@@ -641,7 +594,7 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "${stringResource(R.string.action_sync_full_year)} ($currentYear)",
+                                        text = stringResource(R.string.action_sync_full_year),
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
@@ -649,12 +602,12 @@ fun SettingsScreen(
 
                             state.lastYearSyncResult?.let { result ->
                                 val msg = when {
-                                    result.rateLimited -> "Rate limit reached — saved ${result.totalDaysSaved} days (${result.completeMonths}/12 months). Retry shortly."
+                                    result.rateLimited -> "Rate limit reached (${result.completeMonths}/12 months). Retry shortly."
                                     result.errorMessage != null && result.totalDaysSaved == 0 -> result.errorMessage
                                     result.incompleteMonths.isEmpty() ->
-                                        "Verified complete: ${result.totalDaysSaved} days cached across all 12 months."
+                                        "All 12 months cached (${result.totalDaysSaved} days)."
                                     else ->
-                                        "Synced ${result.totalDaysSaved} days (${result.completeMonths}/12 complete months)."
+                                        "Synced ${result.completeMonths}/12 months (${result.totalDaysSaved} days)."
                                 }
                                 Text(
                                     text = msg,
@@ -671,77 +624,51 @@ fun SettingsScreen(
 
                     // 3b. Home Screen Widget Section
                     SettingsSectionCard(title = stringResource(R.string.settings_widget_section)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Widgets,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Today Prayer Strip Widget",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.foreground,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.widget_description),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.mutedForeground,
-                                    )
-                                }
-                            }
-
-                            if (canPinWidget) {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 46.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onPinWidget()
-                                        }
-                                        .testTag("pin_widget_button"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colors.secondary,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Widgets,
-                                            contentDescription = null,
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = stringResource(R.string.action_pin_widget),
-                                            color = colors.foreground,
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
+                        if (canPinWidget) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onPinWidget()
                                     }
+                                    .testTag("pin_widget_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.secondary,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Widgets,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_pin_widget),
+                                        color = colors.foreground,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
                                 }
-                            } else {
-                                Text(
-                                    text = "Long-press your Android home screen → Widgets → SalahSL to add the widget.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.mutedForeground,
-                                )
                             }
+                        } else {
+                            Text(
+                                text = "Long-press home screen → Widgets → SalahSL",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.mutedForeground,
+                            )
                         }
                     }
 
-                    // 4. API Health, Attribution & Privacy Disclosure
+                    // 4. Minimalist About Section
                     SettingsSectionCard(title = stringResource(R.string.settings_about_section)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -763,28 +690,15 @@ fun SettingsScreen(
                                             .size(8.dp)
                                             .background(dotColor, CircleShape),
                                     )
-                                    Column {
-                                        Text(
-                                            text = when {
-                                                health == null -> "SalahSL API status"
-                                                health.isOperational -> "SalahSL API operational"
-                                                else -> "SalahSL API unreachable"
-                                            },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.foreground,
-                                        )
-                                        val yearsText = health?.availableYears
-                                            ?.takeIf { it.isNotEmpty() }
-                                            ?.joinToString(", ")
-                                            ?.let { "Available years: $it" }
-                                            ?: health?.detail?.ifBlank { null }
-                                            ?: "salahsl.vercel.app"
-                                        Text(
-                                            text = yearsText,
-                                            style = SalahSlMonoStyles.LiveClock,
-                                            color = colors.mutedForeground,
-                                        )
-                                    }
+                                    Text(
+                                        text = when {
+                                            health == null -> "API Status"
+                                            health.isOperational -> "API Operational"
+                                            else -> "API Offline"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.foreground,
+                                    )
                                 }
 
                                 IconButton(
@@ -811,34 +725,6 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = colors.border, thickness = 0.75.dp)
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PrivacyTip,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(17.dp),
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = "Privacy & Location Disclosure",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.foreground,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.privacy_disclosure_text),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.mutedForeground,
-                                    )
-                                }
-                            }
-
-                            HorizontalDivider(color = colors.border, thickness = 0.75.dp)
-
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -854,23 +740,19 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.label_attribution_source),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.foreground,
-                                        )
-                                        Text(
-                                            text = "salahsl.vercel.app",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.mutedForeground,
-                                        )
-                                    }
+                                    Text(
+                                        text = "${stringResource(R.string.label_attribution_source)} · salahsl.vercel.app",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.foreground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                     Icon(
                                         imageVector = Icons.Outlined.OpenInNew,
                                         contentDescription = "Open SalahSL web reference",
                                         tint = colors.accent,
-                                        modifier = Modifier.size(17.dp),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
@@ -893,7 +775,26 @@ fun SettingsScreen(
                 secondarySettingsColumn()
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            // Minimalist App Version Note
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 14.dp)
+                    .testTag("app_version_note"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}",
+                    style = SalahSlMonoStyles.LiveClock,
+                    color = colors.mutedForeground.copy(alpha = 0.75f),
+                )
+                Text(
+                    text = "Annual ACJU Timetable · All Years",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.mutedForeground.copy(alpha = 0.48f),
+                )
+            }
         }
     }
 }

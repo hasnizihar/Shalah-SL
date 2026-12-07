@@ -20,6 +20,7 @@ import com.example.domain.model.MonthSyncMetadata
 import com.example.domain.model.OfflineStorageSummary
 import com.example.domain.model.UserPrefs
 import com.example.domain.model.YearSyncResult
+import com.example.domain.usecase.PerpetualScheduleProjector
 import com.example.domain.usecase.YearSyncValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -39,41 +40,78 @@ class PrayerRepository(
     private val yearValidator: YearSyncValidator = YearSyncValidator(timeEngine),
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
 ) {
+    @Volatile
+    private var knownApiYears: List<Int> = emptyList()
+
     val userPrefs: Flow<UserPrefs> = prefsStore.userPrefsFlow
 
     fun observeLocations(): Flow<List<AcjuLocation>> = dao.observeLocations().map { entities ->
         if (entities.isEmpty()) DefaultAcjuRegions.all else entities.map { it.toDomain() }
     }
 
-    fun observeDay(slug: String, date: String): Flow<DailyPrayerTimes?> =
-        dao.observeDay(slug, date).map { it?.toDomain() }
+    fun observeDay(slug: String, date: String): Flow<DailyPrayerTimes?> {
+        val targetDate = runCatching { LocalDate.parse(date) }.getOrNull()
+            ?: return dao.observeDay(slug, date).map { it?.toDomain() }
+        return dao.observeMonthPerpetual(slug, targetDate.monthValue).map { rows ->
+            PerpetualScheduleProjector.resolveDayForDate(
+                monthRows = rows.map { it.toDomain() },
+                targetDate = targetDate,
+            )
+        }
+    }
+
+    suspend fun getDayPerpetualOnce(slug: String, targetDate: LocalDate): DailyPrayerTimes? =
+        withContext(Dispatchers.IO) {
+            val rows = dao.getMonthPerpetualOnce(slug, targetDate.monthValue).map { it.toDomain() }
+            PerpetualScheduleProjector.resolveDayForDate(rows, targetDate)
+        }
 
     fun observeMonth(slug: String, year: Int, month: Int): Flow<List<DailyPrayerTimes>> =
-        dao.observeMonth(slug, year, month).map { list -> list.map { it.toDomain() } }
+        dao.observeMonthPerpetual(slug, month).map { list ->
+            PerpetualScheduleProjector.projectMonthForYear(
+                monthRows = list.map { it.toDomain() },
+                targetYear = year,
+                month = month,
+            )
+        }
 
     fun observeMonthMetadata(slug: String, year: Int, month: Int): Flow<MonthSyncMetadata?> =
-        dao.observeMonthMetadata(slug, year, month).map { it?.toDomain() }
+        dao.observeMonthMetadataPerpetual(slug, month).map { meta ->
+            meta?.toDomain()?.copy(
+                year = year,
+                expectedDays = timeEngine.expectedDaysInMonth(year, month),
+            )
+        }
 
     fun observeOfflineStorageSummary(slug: String, year: Int): Flow<OfflineStorageSummary> {
         return combine(
-            dao.observeYearMetadata(slug, year),
-            dao.observeCachedDayCountForYear(slug, year),
-        ) { metas, totalDays ->
+            dao.observeAllMetadataForSlug(slug),
+            dao.observeDistinctCalendarDayCount(slug),
+        ) { metas, distinctDays ->
             OfflineStorageSummary(
                 slug = slug,
                 year = year,
-                completeMonthsCount = metas.count { it.isComplete },
-                totalCachedDays = totalDays,
+                completeMonthsCount = metas.filter { it.isComplete }.map { it.month }.distinct().size,
+                totalCachedDays = distinctDays.coerceAtMost(366),
                 lastSyncedAtMs = metas.maxOfOrNull { it.lastSyncedAt },
             )
         }
     }
 
-    suspend fun getRollingSchedules(slug: String, startDate: LocalDate, daysCount: Int = 10): List<DailyPrayerTimes> {
-        val fromStr = timeEngine.dateStr(startDate)
-        val toStr = timeEngine.dateStr(startDate.plusDays(daysCount.toLong()))
-        return dao.getDateRangeOnce(slug, fromStr, toStr).map { it.toDomain() }
-    }
+    suspend fun getRollingSchedules(slug: String, startDate: LocalDate, daysCount: Int = 10): List<DailyPrayerTimes> =
+        withContext(Dispatchers.IO) {
+            val targetDates = (0..daysCount).map { offset -> startDate.plusDays(offset.toLong()) }
+            val rowsByMonth = targetDates
+                .map { it.monthValue }
+                .distinct()
+                .associateWith { month ->
+                    dao.getMonthPerpetualOnce(slug, month).map { it.toDomain() }
+                }
+            targetDates.mapNotNull { targetDate ->
+                val monthRows = rowsByMonth[targetDate.monthValue].orEmpty()
+                PerpetualScheduleProjector.resolveDayForDate(monthRows, targetDate)
+            }
+        }
 
     suspend fun ensureSeededLocations() = withContext(Dispatchers.IO) {
         if (dao.getLocationsOnce().isEmpty()) {
@@ -171,13 +209,18 @@ class PrayerRepository(
         force: Boolean = false,
     ): ApiResult<MonthSyncMetadata?> = withContext(Dispatchers.IO) {
         val now = nowMsProvider()
-        val existingMeta = dao.getMonthMetadataOnce(slug, year, month)
+        val existingMeta = dao.getMonthMetadataPerpetualOnce(slug, month)
         val isFreshAndComplete = existingMeta != null &&
             existingMeta.isComplete &&
             (now - existingMeta.lastSyncedAt) < SEVEN_DAYS_MS
 
         if (!force && isFreshAndComplete) {
-            return@withContext ApiResult.Success(existingMeta.toDomain())
+            return@withContext ApiResult.Success(
+                existingMeta.toDomain().copy(
+                    year = year,
+                    expectedDays = timeEngine.expectedDaysInMonth(year, month),
+                ),
+            )
         }
         if (!force && isRateLimited(now)) {
             return@withContext ApiResult.Failure(
@@ -185,7 +228,20 @@ class PrayerRepository(
             )
         }
 
-        when (val res = safeApiCall { api.getMonthlyPrayerTimes(slug, year, month) }) {
+        val primaryYear = resolveCanonicalSyncYear(year)
+        var effectiveYear = primaryYear
+        var res = safeApiCall { api.getMonthlyPrayerTimes(slug, primaryYear, month) }
+
+        // If requested year isn't published on the API, transparently use canonical annual ACJU baseline
+        if (res is ApiResult.Failure &&
+            res.error is SalahSlApiError.DataNotAvailable &&
+            primaryYear != CANONICAL_API_YEAR
+        ) {
+            effectiveYear = CANONICAL_API_YEAR
+            res = safeApiCall { api.getMonthlyPrayerTimes(slug, CANONICAL_API_YEAR, month) }
+        }
+
+        when (res) {
             is ApiResult.Success -> {
                 val payload = runCatching {
                     SalahSlJsonParser.parseSchedulePayload(res.value, slug)
@@ -194,13 +250,18 @@ class PrayerRepository(
                         SalahSlApiError.UnexpectedError(200, "Failed to parse monthly schedule response."),
                     )
                 }
-                val savedMeta = persistMonthPayload(slug, year, month, payload, now, existingMeta?.sourcePdfUrl)
-                ApiResult.Success(savedMeta)
+                val savedMeta = persistMonthPayload(slug, effectiveYear, month, payload, now, existingMeta?.sourcePdfUrl)
+                ApiResult.Success(
+                    savedMeta.copy(
+                        year = year,
+                        expectedDays = timeEngine.expectedDaysInMonth(year, month),
+                    ),
+                )
             }
             is ApiResult.Failure -> {
                 // Single-day fallback if this is the current month and cache is completely empty
                 val today = timeEngine.todayDate()
-                if (existingMeta == null && year == today.year && month == today.monthValue &&
+                if (existingMeta == null && month == today.monthValue &&
                     res.error !is SalahSlApiError.RateLimitExceeded &&
                     res.error !is SalahSlApiError.DataNotAvailable
                 ) {
@@ -220,29 +281,35 @@ class PrayerRepository(
 
     suspend fun ensureTomorrowSchedule(slug: String, tomorrowDate: LocalDate): ApiResult<DailyPrayerTimes?> =
         withContext(Dispatchers.IO) {
-            val tomorrowStr = timeEngine.dateStr(tomorrowDate)
-            val cached = dao.getDayOnce(slug, tomorrowStr)?.toDomain()
+            val cached = getDayPerpetualOnce(slug, tomorrowDate)
             if (cached != null) return@withContext ApiResult.Success(cached)
 
-            // Try syncing tomorrow's month first (handles month boundary cleanly)
+            // Try syncing tomorrow's month perpetually (handles month & year boundaries cleanly)
             val monthRes = syncMonthIfNeeded(slug, tomorrowDate.year, tomorrowDate.monthValue, force = false)
-            val afterMonth = dao.getDayOnce(slug, tomorrowStr)?.toDomain()
+            val afterMonth = getDayPerpetualOnce(slug, tomorrowDate)
             if (afterMonth != null) return@withContext ApiResult.Success(afterMonth)
 
-            // Fallback to single-date endpoint GET /api/v1/prayer-times/:slug/:date
+            // Fallback to single-date endpoint using canonical year if needed
             if (monthRes is ApiResult.Failure && monthRes.error is SalahSlApiError.RateLimitExceeded) {
                 return@withContext monthRes
             }
-            when (val dateRes = safeApiCall { api.getPrayerTimesForDate(slug, tomorrowStr) }) {
+            val fetchYear = resolveCanonicalSyncYear(tomorrowDate.year)
+            val fetchDay = tomorrowDate.dayOfMonth.coerceAtMost(
+                timeEngine.expectedDaysInMonth(fetchYear, tomorrowDate.monthValue),
+            )
+            val fetchDateStr = timeEngine.dateStr(LocalDate.of(fetchYear, tomorrowDate.monthValue, fetchDay))
+            when (val dateRes = safeApiCall { api.getPrayerTimesForDate(slug, fetchDateStr) }) {
                 is ApiResult.Success -> {
                     val payload = runCatching {
                         SalahSlJsonParser.parseSchedulePayload(dateRes.value, slug)
                     }.getOrNull()
-                    val day = payload?.days?.firstOrNull { it.date == tomorrowStr }
+                    val day = payload?.days?.firstOrNull { it.date == fetchDateStr } ?: payload?.days?.firstOrNull()
                     if (day != null) {
                         dao.upsertDailySchedules(listOf(DailyPrayerTimesEntity.fromDomain(day)))
+                        ApiResult.Success(PerpetualScheduleProjector.projectToDate(day, tomorrowDate))
+                    } else {
+                        ApiResult.Success(null)
                     }
-                    ApiResult.Success(day)
                 }
                 is ApiResult.Failure -> dateRes
             }
@@ -254,11 +321,12 @@ class PrayerRepository(
      * 2. Validates every month's actual day count against expected calendar days.
      * 3. Backfills any incomplete/missing months individually while obeying 429 rate-limit backoff.
      */
-    suspend fun syncFullYear(slug: String, year: Int): YearSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncFullYear(slug: String, year: Int = CANONICAL_API_YEAR): YearSyncResult = withContext(Dispatchers.IO) {
         val now = nowMsProvider()
+        var syncYear = resolveCanonicalSyncYear(year)
         if (isRateLimited(now)) {
             return@withContext YearSyncResult(
-                year = year,
+                year = syncYear,
                 totalDaysSaved = 0,
                 completeMonths = 0,
                 incompleteMonths = (1..12).toList(),
@@ -268,21 +336,28 @@ class PrayerRepository(
             )
         }
 
-        val fromStr = "$year-01-01"
-        val toStr = "$year-12-31"
         val existingMetaMap = (1..12).mapNotNull { m ->
-            dao.getMonthMetadataOnce(slug, year, m)?.toDomain()?.let { m to it }
+            dao.getMonthMetadataPerpetualOnce(slug, m)?.toDomain()?.let { m to it }
         }.toMap()
 
-        var allDays = mutableMapOf<String, DailyPrayerTimes>()
+        val allDays = mutableMapOf<String, DailyPrayerTimes>()
         var rangePdfUrl: String? = null
         var rateLimited = false
         var errorMessage: String? = null
 
-        when (val rangeRes = safeApiCall { api.getPrayerTimesRange(slug, fromStr, toStr) }) {
+        var rangeRes = safeApiCall { api.getPrayerTimesRange(slug, "$syncYear-01-01", "$syncYear-12-31") }
+        if (rangeRes is ApiResult.Failure &&
+            rangeRes.error is SalahSlApiError.DataNotAvailable &&
+            syncYear != CANONICAL_API_YEAR
+        ) {
+            syncYear = CANONICAL_API_YEAR
+            rangeRes = safeApiCall { api.getPrayerTimesRange(slug, "$syncYear-01-01", "$syncYear-12-31") }
+        }
+
+        when (val res = rangeRes) {
             is ApiResult.Success -> {
                 val parsed = runCatching {
-                    SalahSlJsonParser.parseSchedulePayload(rangeRes.value, slug)
+                    SalahSlJsonParser.parseSchedulePayload(res.value, slug)
                 }.getOrNull()
                 if (parsed != null) {
                     rangePdfUrl = parsed.sourcePdfUrl
@@ -290,19 +365,19 @@ class PrayerRepository(
                 }
             }
             is ApiResult.Failure -> {
-                if (rangeRes.error is SalahSlApiError.RateLimitExceeded) {
+                if (res.error is SalahSlApiError.RateLimitExceeded) {
                     return@withContext YearSyncResult(
-                        year = year,
+                        year = syncYear,
                         totalDaysSaved = 0,
                         completeMonths = existingMetaMap.values.count { it.isComplete },
                         incompleteMonths = (1..12).filter { existingMetaMap[it]?.isComplete != true },
                         usedMonthlyBackfill = false,
                         rateLimited = true,
-                        errorMessage = rangeRes.error.message,
+                        errorMessage = res.error.message,
                     )
                 }
-                if (rangeRes.error is SalahSlApiError.DataNotAvailable) {
-                    errorMessage = rangeRes.error.message
+                if (res.error is SalahSlApiError.DataNotAvailable) {
+                    errorMessage = res.error.message
                 }
             }
         }
@@ -314,7 +389,7 @@ class PrayerRepository(
 
         var report = yearValidator.validateYearPayload(
             slug = slug,
-            year = year,
+            year = syncYear,
             days = allDays.values.toList(),
             sourcePdfUrl = rangePdfUrl,
             syncedAtMs = now,
@@ -333,7 +408,7 @@ class PrayerRepository(
                     rateLimited = true
                     break
                 }
-                when (val monthRes = safeApiCall { api.getMonthlyPrayerTimes(slug, year, month) }) {
+                when (val monthRes = safeApiCall { api.getMonthlyPrayerTimes(slug, syncYear, month) }) {
                     is ApiResult.Success -> {
                         val payload = runCatching {
                             SalahSlJsonParser.parseSchedulePayload(monthRes.value, slug)
@@ -342,7 +417,7 @@ class PrayerRepository(
                             payload.days.forEach { allDays[it.date] = it }
                             persistMonthPayload(
                                 slug = slug,
-                                year = year,
+                                year = syncYear,
                                 month = month,
                                 payload = payload,
                                 syncedAtMs = nowMsProvider(),
@@ -365,11 +440,11 @@ class PrayerRepository(
             }
             // Re-validate final coverage after backfill
             val updatedMetaMap = (1..12).mapNotNull { m ->
-                dao.getMonthMetadataOnce(slug, year, m)?.toDomain()?.let { m to it }
+                dao.getMonthMetadataPerpetualOnce(slug, m)?.toDomain()?.let { m to it }
             }.toMap()
             report = yearValidator.validateYearPayload(
                 slug = slug,
-                year = year,
+                year = syncYear,
                 days = allDays.values.toList(),
                 sourcePdfUrl = rangePdfUrl,
                 syncedAtMs = nowMsProvider(),
@@ -378,7 +453,7 @@ class PrayerRepository(
         }
 
         YearSyncResult(
-            year = year,
+            year = syncYear,
             totalDaysSaved = report.totalUniqueDays,
             completeMonths = report.completeMonths.size,
             incompleteMonths = report.incompleteMonths,
@@ -392,15 +467,19 @@ class PrayerRepository(
         val now = nowMsProvider()
         when (val res = safeApiCall { api.getHealth() }) {
             is ApiResult.Success -> {
-                runCatching { SalahSlJsonParser.parseHealth(res.value, now) }
+                val status = runCatching { SalahSlJsonParser.parseHealth(res.value, now) }
                     .getOrElse {
                         ApiHealthStatus(
                             isOperational = true,
-                            availableYears = listOf(timeEngine.todayDate().year),
+                            availableYears = listOf(CANONICAL_API_YEAR),
                             checkedAtMs = now,
                             detail = "Operational",
                         )
                     }
+                if (status.availableYears.isNotEmpty()) {
+                    knownApiYears = status.availableYears
+                }
+                status
             }
             is ApiResult.Failure -> ApiHealthStatus(
                 isOperational = false,
@@ -409,6 +488,14 @@ class PrayerRepository(
                 detail = res.error.message,
             )
         }
+    }
+
+    private fun resolveCanonicalSyncYear(requestedYear: Int): Int {
+        val known = knownApiYears
+        if (known.isNotEmpty()) {
+            return if (requestedYear in known) requestedYear else known.max()
+        }
+        return CANONICAL_API_YEAR
     }
 
     private suspend fun syncTodaySingleDayFallback(slug: String, nowMs: Long) {
@@ -475,6 +562,7 @@ class PrayerRepository(
     }
 
     companion object {
+        const val CANONICAL_API_YEAR = 2026
         const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
         const val RATE_LIMIT_BACKOFF_MS = 60_000L
     }
