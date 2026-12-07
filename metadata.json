@@ -1,0 +1,6 @@
+{
+  "name": "SalahSL",
+  "description": "Offline-resilient Sri Lanka ACJU prayer times app with Asia/Colombo live countdowns, GPS district resolution, monthly timetable, and local prayer alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,289 @@
+package com.example.data.remote.dto
+
+import com.example.domain.model.AcjuLocation
+import com.example.domain.model.ApiHealthStatus
+import com.example.domain.model.DailyPrayerTimes
+import com.example.domain.model.LocationResolution
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+sealed class SalahSlApiError(val code: String, val message: String) {
+    data class LocationOutsideSriLanka(val detail: String) :
+        SalahSlApiError("LOCATION_OUTSIDE_SRI_LANKA", detail)
+
+    data class AcjuLocationUnresolved(val detail: String) :
+        SalahSlApiError("ACJU_LOCATION_UNRESOLVED", detail)
+
+    data class DataNotAvailable(val detail: String) :
+        SalahSlApiError("DATA_NOT_AVAILABLE", detail)
+
+    data class RateLimitExceeded(val detail: String) :
+        SalahSlApiError("RATE_LIMIT_EXCEEDED", detail)
+
+    data class NetworkError(val detail: String) :
+        SalahSlApiError("NETWORK_ERROR", detail)
+
+    data class UnexpectedError(val httpCode: Int, val detail: String) :
+        SalahSlApiError("HTTP_$httpCode", detail)
+}
+
+sealed class ApiResult<out T> {
+    data class Success<T>(val value: T) : ApiResult<T>()
+    data class Failure(val error: SalahSlApiError) : ApiResult<Nothing>()
+}
+
+data class ParsedSchedulePayload(
+    val days: List<DailyPrayerTimes>,
+    val sourcePdfUrl: String?,
+)
+
+object SalahSlJsonParser {
+
+    fun parseError(httpCode: Int, rawErrorBody: String?): SalahSlApiError {
+        var code = ""
+        var message = ""
+        if (!rawErrorBody.isNullOrBlank()) {
+            runCatching {
+                val root = JSONObject(rawErrorBody)
+                val errObj = root.optJSONObject("error") ?: root
+                code = errObj.optString("code", "").trim()
+                message = errObj.optString("message", "").trim()
+            }
+        }
+        return when {
+            httpCode == 429 || code.equals("RATE_LIMIT_EXCEEDED", ignoreCase = true) ->
+                SalahSlApiError.RateLimitExceeded(message.ifBlank { "Rate limit reached. Using cached schedules." })
+
+            code.equals("LOCATION_OUTSIDE_SRI_LANKA", ignoreCase = true) ->
+                SalahSlApiError.LocationOutsideSriLanka(message.ifBlank { "Coordinates are outside Sri Lanka." })
+
+            code.equals("ACJU_LOCATION_UNRESOLVED", ignoreCase = true) ->
+                SalahSlApiError.AcjuLocationUnresolved(message.ifBlank { "Unable to resolve coordinates to an ACJU region." })
+
+            code.equals("DATA_NOT_AVAILABLE", ignoreCase = true) ->
+                SalahSlApiError.DataNotAvailable(message.ifBlank { "Prayer schedule is not published yet for this period." })
+
+            httpCode == 400 && message.contains("outside", ignoreCase = true) ->
+                SalahSlApiError.LocationOutsideSriLanka(message)
+
+            httpCode == 404 ->
+                SalahSlApiError.DataNotAvailable(message.ifBlank { "Requested schedule is currently unavailable." })
+
+            else ->
+                SalahSlApiError.UnexpectedError(httpCode, message.ifBlank { "Server returned HTTP $httpCode" })
+        }
+    }
+
+    fun parseHealth(rawJson: String, checkedAtMs: Long = System.currentTimeMillis()): ApiHealthStatus {
+        val root = JSONObject(rawJson)
+        val data = root.optJSONObject("data") ?: root
+        val statusStr = data.optString("status", root.optString("status", "ok"))
+        val isOk = statusStr.equals("ok", ignoreCase = true) ||
+            statusStr.equals("healthy", ignoreCase = true) ||
+            statusStr.equals("operational", ignoreCase = true) ||
+            root.optBoolean("ok", true)
+
+        val years = mutableListOf<Int>()
+        val yearsArr = data.optJSONArray("available_years")
+            ?: data.optJSONArray("availableYears")
+            ?: root.optJSONArray("available_years")
+            ?: root.optJSONObject("meta")?.optJSONArray("available_years")
+        if (yearsArr != null) {
+            for (i in 0 until yearsArr.length()) {
+                val y = yearsArr.optInt(i, -1)
+                if (y > 2000) years.add(y)
+            }
+        }
+        return ApiHealthStatus(
+            isOperational = isOk,
+            availableYears = years.distinct().sorted(),
+            checkedAtMs = checkedAtMs,
+            detail = if (isOk) "Operational" else statusStr.ifBlank { "Degraded" },
+        )
+    }
+
+    fun parseLocations(rawJson: String, fetchedAtMs: Long = System.currentTimeMillis()): List<AcjuLocation> {
+        val trimmed = rawJson.trim()
+        val array: JSONArray = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            val root = JSONObject(trimmed)
+            val dataObj = root.optJSONObject("data")
+            root.optJSONArray("data")
+                ?: dataObj?.optJSONArray("locations")
+                ?: dataObj?.optJSONArray("regions")
+                ?: dataObj?.optJSONArray("items")
+                ?: root.optJSONArray("locations")
+                ?: JSONArray()
+        }
+
+        val result = mutableListOf<AcjuLocation>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val slug = item.optString("slug", "").ifBlank { item.optString("id", "") }.trim()
+            val name = item.optString("name", "").ifBlank { item.optString("label", slug) }.trim()
+            if (slug.isEmpty()) continue
+
+            val districts = extractStringList(item, "districts", "district")
+            val cities = extractStringList(item, "cities", "zones", "areas", "towns")
+            result.add(
+                AcjuLocation(
+                    slug = slug,
+                    name = name.ifBlank { slug.replaceFirstChar { it.uppercase() } },
+                    districts = districts.ifEmpty { listOf(name) },
+                    cities = cities,
+                    fetchedAt = fetchedAtMs,
+                ),
+            )
+        }
+        return result
+    }
+
+    fun parseLocationResolution(rawJson: String): LocationResolution? {
+        val root = JSONObject(rawJson)
+        val data = root.optJSONObject("data") ?: root
+        val resolved = data.optJSONObject("resolved") ?: data
+        val acjuLoc = resolved.optJSONObject("acju_location")
+            ?: resolved.optJSONObject("acjuLocation")
+            ?: data.optJSONObject("acju_location")
+            ?: data.optJSONObject("location")
+            ?: resolved
+
+        val slug = acjuLoc.optString("slug", "").ifBlank {
+            resolved.optString("slug", "")
+        }.trim()
+        if (slug.isEmpty()) return null
+
+        val name = acjuLoc.optString("name", "").ifBlank {
+            resolved.optString("name", slug.replaceFirstChar { it.uppercase() })
+        }.trim()
+
+        val admin = resolved.optJSONObject("administrative")
+            ?: resolved.optJSONObject("admin")
+            ?: resolved
+        val district = admin.optString("district", "")
+            .ifBlank { resolved.optString("district", "") }
+            .ifBlank { data.optString("district", "") }
+            .takeIf { it.isNotBlank() && it != "null" }
+        val dsDivision = admin.optString("ds_division", "")
+            .ifBlank { admin.optString("dsDivision", "") }
+            .ifBlank { resolved.optString("ds_division", "") }
+            .ifBlank { data.optString("ds_division", "") }
+            .takeIf { it.isNotBlank() && it != "null" }
+
+        return LocationResolution(
+            slug = slug,
+            locationName = name,
+            district = district,
+            dsDivision = dsDivision,
+        )
+    }
+
+    fun parseSchedulePayload(rawJson: String, fallbackSlug: String): ParsedSchedulePayload {
+        val root = JSONObject(rawJson)
+        val data = root.optJSONObject("data") ?: root
+        val meta = root.optJSONObject("meta")
+
+        val slug = data.optJSONObject("location")?.optString("slug", "")
+            ?.takeIf { it.isNotBlank() }
+            ?: data.optString("slug", "").takeIf { it.isNotBlank() }
+            ?: fallbackSlug
+
+        val sourcePdfUrl = extractSourcePdfUrl(meta)
+            ?: extractSourcePdfUrl(data.optJSONObject("meta"))
+            ?: extractSourcePdfUrl(data)
+
+        val daysList = mutableListOf<DailyPrayerTimes>()
+
+        val daysArray = data.optJSONArray("days")
+            ?: data.optJSONArray("schedule")
+            ?: data.optJSONArray("items")
+            ?: data.optJSONArray("prayer_times")
+            ?: root.optJSONArray("days")
+
+        if (daysArray != null) {
+            for (i in 0 until daysArray.length()) {
+                val dayObj = daysArray.optJSONObject(i) ?: continue
+                parseSingleDay(dayObj, slug)?.let { daysList.add(it) }
+            }
+        } else {
+            // Single-day response (e.g. /today or /:slug/:date)
+            parseSingleDay(data, slug)?.let { daysList.add(it) }
+        }
+
+        return ParsedSchedulePayload(
+            days = daysList.sortedBy { it.date },
+            sourcePdfUrl = sourcePdfUrl,
+        )
+    }
+
+    private fun parseSingleDay(dayObj: JSONObject, slug: String): DailyPrayerTimes? {
+        val dateStr = dayObj.optString("date", "").trim()
+        val parsedDate = runCatching { LocalDate.parse(dateStr.take(10)) }.getOrNull() ?: return null
+        val normalizedDate = parsedDate.toString()
+
+        val timesObj = dayObj.optJSONObject("prayer_times")
+            ?: dayObj.optJSONObject("prayerTimes")
+            ?: dayObj.optJSONObject("timings")
+            ?: dayObj.optJSONObject("times")
+            ?: dayObj
+
+        val fajr = timesObj.optString("fajr", "").trim()
+        val sunrise = timesObj.optString("sunrise", "").trim()
+        val dhuhr = timesObj.optString("dhuhr", "").ifBlank { timesObj.optString("luhr", "") }.trim()
+        val asr = timesObj.optString("asr", "").trim()
+        val maghrib = timesObj.optString("maghrib", "").trim()
+        val isha = timesObj.optString("isha", "").trim()
+
+        if (fajr.isEmpty() || dhuhr.isEmpty() || maghrib.isEmpty()) return null
+
+        return DailyPrayerTimes(
+            slug = slug,
+            date = normalizedDate,
+            year = parsedDate.year,
+            month = parsedDate.monthValue,
+            fajr = fajr,
+            sunrise = sunrise.ifBlank { "--:--" },
+            dhuhr = dhuhr,
+            asr = asr.ifBlank { "--:--" },
+            maghrib = maghrib,
+            isha = isha.ifBlank { "--:--" },
+        )
+    }
+
+    private fun extractSourcePdfUrl(container: JSONObject?): String? {
+        if (container == null) return null
+        val source = container.optJSONObject("source")
+        val document = source?.optJSONObject("document") ?: container.optJSONObject("document")
+        val candidates = listOf(
+            document?.optString("file_url", ""),
+            document?.optString("fileUrl", ""),
+            document?.optString("url", ""),
+            source?.optString("file_url", ""),
+            source?.optString("pdf_url", ""),
+            container.optString("source_pdf_url", ""),
+            container.optString("pdf_url", ""),
+        )
+        return candidates.firstOrNull { !it.isNullOrBlank() && it != "null" && it.startsWith("http") }
+    }
+
+    private fun extractStringList(obj: JSONObject, vararg keys: String): List<String> {
+        val out = mutableListOf<String>()
+        for (key in keys) {
+            val arr = obj.optJSONArray(key)
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "").trim()
+                    if (v.isNotEmpty() && v != "null") out.add(v)
+                }
+            } else {
+                val str = obj.optString(key, "").trim()
+                if (str.isNotEmpty() && str != "null" && !str.startsWith("[") && !str.startsWith("{")) {
+                    out.addAll(str.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+                }
+            }
+        }
+        return out.distinct()
+    }
+}
