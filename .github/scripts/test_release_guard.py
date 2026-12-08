@@ -150,6 +150,25 @@ class ReleaseGuardTest(unittest.TestCase):
                     mandatory_raw="false",
                 )
 
+    def test_decide_push_release_triggers_only_on_version_bump(self) -> None:
+        # Gradle versionCode=2 > manifest versionCode=1 -> release v1.1.0
+        bump = rg.decide_push_release(gradle_path=self.gradle, manifest_path=self.manifest)
+        self.assertEqual(bump["should_release"], "true")
+        self.assertEqual(bump["tag"], "v1.1.0")
+        self.assertEqual(bump["version_code"], "2")
+
+        # Same versionCode -> skip cleanly (no spurious failure on regular pushes)
+        self.initial_manifest["latestVersionCode"] = 2
+        self.manifest.write_text(json.dumps(self.initial_manifest), encoding="utf-8")
+        same = rg.decide_push_release(gradle_path=self.gradle, manifest_path=self.manifest)
+        self.assertEqual(same["should_release"], "false")
+
+        # Lower versionCode -> block regression
+        self.initial_manifest["latestVersionCode"] = 3
+        self.manifest.write_text(json.dumps(self.initial_manifest), encoding="utf-8")
+        with self.assertRaises(rg.ReleaseGuardError):
+            rg.decide_push_release(gradle_path=self.gradle, manifest_path=self.manifest)
+
     def test_validate_built_apk_checks_package_version_and_size(self) -> None:
         apk = self.root / "SalahSL-v1.1.0.apk"
         apk.write_bytes(b"salahsl-release-apk-payload")

@@ -189,6 +189,55 @@ def validate_release_metadata(
     }
 
 
+def decide_push_release(
+    *,
+    gradle_path: Path,
+    manifest_path: Path,
+    expected_package: str = DEFAULT_PACKAGE_ID,
+) -> dict[str, str]:
+    """Decides whether a push to `main` should trigger a release.
+
+    - versionCode > live version.json -> should_release='true' with tag='v<versionName>'
+    - versionCode == live version.json -> should_release='false' (normal non-release commit)
+    - versionCode < live version.json -> raises ReleaseGuardError (blocks version regression)
+    """
+    app_id, version_name, version_code = parse_gradle_identity(gradle_path)
+    if app_id != expected_package:
+        raise ReleaseGuardError(
+            f"applicationId mismatch: expected '{expected_package}', found '{app_id}'."
+        )
+    if len(version_name) > MAX_VERSION_NAME_LENGTH or not VERSION_NAME_RE.match(version_name):
+        raise ReleaseGuardError(f"Malformed versionName in Gradle file: '{version_name}'.")
+    if version_code < 1:
+        raise ReleaseGuardError(f"Gradle versionCode must be positive, got {version_code}.")
+
+    current_code = read_current_manifest_version_code(manifest_path, allow_missing=False)
+    if version_code < current_code:
+        raise ReleaseGuardError(
+            f"Version regression blocked: Gradle versionCode ({version_code}) is lower than "
+            f"published version.json latestVersionCode ({current_code})."
+        )
+    if version_code == current_code:
+        return {
+            "should_release": "false",
+            "tag": f"v{version_name}",
+            "version_name": version_name,
+            "version_code": str(version_code),
+            "previous_version_code": str(current_code),
+        }
+
+    meta = validate_release_metadata(
+        tag=f"v{version_name}",
+        gradle_path=gradle_path,
+        manifest_path=manifest_path,
+        min_code_raw="1",
+        mandatory_raw="false",
+        expected_package=expected_package,
+    )
+    meta["should_release"] = "true"
+    return meta
+
+
 def compute_file_sha256(file_path: Path) -> str:
     digest = hashlib.sha256()
     with open(file_path, "rb") as fh:
@@ -605,6 +654,12 @@ def _main(argv: Optional[list[str]] = None) -> int:
     p_meta.add_argument("--expected-package", default=DEFAULT_PACKAGE_ID)
     p_meta.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
 
+    p_push = sub.add_parser("detect-push-release")
+    p_push.add_argument("--gradle", required=True)
+    p_push.add_argument("--manifest", required=True)
+    p_push.add_argument("--expected-package", default=DEFAULT_PACKAGE_ID)
+    p_push.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
+
     p_apk = sub.add_parser("validate-apk")
     p_apk.add_argument("--apk", required=True)
     p_apk.add_argument("--badging-file", required=True)
@@ -648,6 +703,22 @@ def _main(argv: Optional[list[str]] = None) -> int:
                 f"Validated metadata: tag={out['tag']} package={out['package_id']} "
                 f"versionCode={out['version_code']} (prev={out['previous_version_code']})"
             )
+        elif args.cmd == "detect-push-release":
+            out = decide_push_release(
+                gradle_path=Path(args.gradle),
+                manifest_path=Path(args.manifest),
+                expected_package=args.expected_package,
+            )
+            write_github_outputs(args.github_output, out)
+            if out["should_release"] == "true":
+                print(
+                    f"Version bump detected: releasing {out['tag']} "
+                    f"(versionCode {out['previous_version_code']} -> {out['version_code']})"
+                )
+            else:
+                print(
+                    f"No version bump: versionCode {out['version_code']} matches live version.json; skipping release."
+                )
         elif args.cmd == "validate-apk":
             badging = Path(args.badging_file).read_text(encoding="utf-8")
             out = validate_built_apk(

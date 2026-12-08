@@ -2,6 +2,8 @@ name: Release APK
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -21,17 +23,81 @@ on:
         default: '1'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-apk
   cancel-in-progress: false
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
-    # Configure required reviewers on the 'release' GitHub Environment to enforce
-    # manual approval before signing secrets unlock or a GitHub Release is published.
+    outputs:
+      should_release: ${{ steps.detect.outputs.should_release }}
+      tag: ${{ steps.detect.outputs.tag }}
+      mandatory: ${{ steps.detect.outputs.mandatory }}
+      min_supported_version_code: ${{ steps.detect.outputs.min_supported_version_code }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch live version.json from origin/main
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git show origin/main:version.json > /tmp/live_version.json
+
+      - name: Determine whether this push should publish a release
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_MANDATORY: ${{ github.event.inputs.mandatory }}
+          INPUT_MIN_CODE: ${{ github.event.inputs.min_supported_version_code }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ]; then
+            python3 .github/scripts/release_guard.py detect-push-release \
+              --gradle app/build.gradle.kts \
+              --manifest /tmp/live_version.json \
+              --expected-package com.aistudio.salahsl.kxmqvr
+          else
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              RESOLVED_TAG="$INPUT_TAG"
+              RESOLVED_MANDATORY="${INPUT_MANDATORY:-false}"
+              RESOLVED_MIN_CODE="${INPUT_MIN_CODE:-1}"
+            else
+              RESOLVED_TAG="$REF_NAME"
+              RESOLVED_MANDATORY="false"
+              RESOLVED_MIN_CODE="1"
+            fi
+            python3 .github/scripts/release_guard.py validate-metadata \
+              --tag "$RESOLVED_TAG" \
+              --gradle app/build.gradle.kts \
+              --manifest /tmp/live_version.json \
+              --min-code "$RESOLVED_MIN_CODE" \
+              --mandatory "$RESOLVED_MANDATORY" \
+              --expected-package com.aistudio.salahsl.kxmqvr
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clean up temporary check files
+        if: always()
+        run: rm -f /tmp/live_version.json
+
+  release:
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Optional: configure required reviewers on the 'release' GitHub Environment
+    # to require manual approval before signing secrets unlock or publishing starts.
     environment: release
 
     steps:
@@ -49,29 +115,17 @@ jobs:
       - name: Validate release tag and Gradle identity
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          INPUT_MANDATORY: ${{ github.event.inputs.mandatory }}
-          INPUT_MIN_CODE: ${{ github.event.inputs.min_supported_version_code }}
-          REF_NAME: ${{ github.ref_name }}
+          RESOLVED_TAG: ${{ needs.check.outputs.tag }}
+          RESOLVED_MANDATORY: ${{ needs.check.outputs.mandatory }}
+          RESOLVED_MIN_CODE: ${{ needs.check.outputs.min_supported_version_code }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            RESOLVED_TAG="$INPUT_TAG"
-            RESOLVED_MANDATORY="${INPUT_MANDATORY:-false}"
-            RESOLVED_MIN_CODE="${INPUT_MIN_CODE:-1}"
-          else
-            RESOLVED_TAG="$REF_NAME"
-            RESOLVED_MANDATORY="false"
-            RESOLVED_MIN_CODE="1"
-          fi
-
           python3 .github/scripts/release_guard.py validate-metadata \
             --tag "$RESOLVED_TAG" \
             --gradle app/build.gradle.kts \
             --manifest /tmp/live_version.json \
-            --min-code "$RESOLVED_MIN_CODE" \
-            --mandatory "$RESOLVED_MANDATORY" \
+            --min-code "${RESOLVED_MIN_CODE:-1}" \
+            --mandatory "${RESOLVED_MANDATORY:-false}" \
             --expected-package com.aistudio.salahsl.kxmqvr
 
       - name: Verify permanent release signing secrets
@@ -101,7 +155,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           set -euo pipefail
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > my-upload-key.jks
           if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
             echo "::error::Keystore is missing required keyAlias 'upload' configured in app/build.gradle.kts."
             rm -f my-upload-key.jks
