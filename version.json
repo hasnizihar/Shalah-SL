@@ -1,14 +1,19 @@
 {
-  "latestVersionName": "1.0.0",
-  "latestVersionCode": 1,
-  "releaseDate": "2026-12-07",
+  "latestVersionName": "1.1.0",
+  "latestVersionCode": 2,
+  "releaseDate": "2026-12-08",
   "releaseNotes": [
-    "Initial public release of SalahSL for Sri Lanka with official ACJU prayer timetables.",
-    "Perpetual multi-year schedule projection, 12-month offline sync, and home screen widget.",
-    "Local AlarmManager prayer alerts and on-demand GPS district detection across all 13 ACJU zones."
+    "Remote version manifest: Checks version.json on GitHub once every 24 hours on launch without affecting prayer-time responsiveness or offline viewing.",
+    "System update notifications: Posts a clean alert on a dedicated App Updates channel when a newer release is available, opening directly into the update sheet.",
+    "Settings \u2192 App Updates: Shows your installed version, latest release badge, last-checked time, and a one-tap Check for updates action.",
+    "Dual cryptographic verification: Every downloaded APK is verified against both the manifest SHA-256 checksum and the installed app's signing certificate (plus matching package ID and monotonic version code) before launching Android's package installer.",
+    "Graceful error handling: Handles offline checks, interrupted downloads, insufficient free storage, cancelled installations, and invalid APKs safely\u2014automatically deleting any rejected download.",
+    "Sunrise excluded from next prayer: Sunrise stays visible in the daily timetable (Fajr ends), while the hero countdown and widget strictly track the 5 obligatory prayers (Fajr, Dhuhr, Asr, Maghrib, Isha).",
+    "Active prayer window (Now) indicator: Today's timetable clearly distinguishes passed prayers, the active prayer window (Now), Sunrise (Fajr ends), and the upcoming obligatory prayer (Next).",
+    "On-demand GPS permission: SalahSL no longer prompts for location permission automatically on first launch\u2014GPS is requested only when you tap the location target button."
   ],
-  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.0.0/SalahSL-v1.0.0.apk",
-  "apkSha256": "",
+  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.1.0/SalahSL-v1.1.0.apk",
+  "apkSha256": "3f3a4fe57446858a94b68b727b1c470aab77a4c12c5c6a8db69595e3ac9a0ea4",
   "minSupportedVersionCode": 1,
   "mandatory": false
 }
