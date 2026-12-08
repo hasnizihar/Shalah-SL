@@ -32,9 +32,10 @@
 # Domain models used across serialization and DataStore mapping
 -keep class com.example.domain.model.** { *; }
 
-# BroadcastReceivers, Home Screen Widget Provider, and FileProvider
+# BroadcastReceivers, Home Screen Widget Provider, Updater, and FileProvider
 -keep class com.example.core.notifications.PrayerAlarmReceiver { *; }
 -keep class com.example.core.notifications.PrayerRescheduleReceiver { *; }
+-keep class com.example.core.update.** { *; }
 -keep class com.example.feature.widget.SalahSlWidgetProvider { *; }
 -keep class androidx.core.content.FileProvider { *; }
 

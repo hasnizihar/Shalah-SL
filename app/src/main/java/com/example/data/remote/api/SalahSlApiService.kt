@@ -1,5 +1,6 @@
 package com.example.data.remote.api
 
+import com.example.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -65,7 +66,7 @@ interface SalahSlApiService {
                 .addInterceptor { chain ->
                     val request = chain.request().newBuilder()
                         .header("Accept", "application/json")
-                        .header("User-Agent", "SalahSL-Android/1.0")
+                        .header("User-Agent", "SalahSL-Android/${BuildConfig.VERSION_NAME}")
                         .build()
                     chain.proceed(request)
                 }

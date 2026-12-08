@@ -4,6 +4,28 @@ All notable changes to **SalahSL** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - Unreleased
+
+### Added
+- **In-App APK Update System:** Checks `version.json` on GitHub (`main`) on a 24-hour launch throttle plus on-demand manual checks in **Settings → App Updates**.
+- **New-Version Notifications & Sheet:** Dedicated `salahsl_app_updates` notification channel and dark-emerald `UpdateAvailableSheet` modal showing installed vs latest version, release notes, live download progress, and `Remind me later` dismissal (or required mode for mandatory updates).
+- **Dual APK Verification:** Validates SHA-256 checksum, package ID, monotonic `versionCode`, and installed signing certificate before handing the APK to Android's package installer via `FileProvider`.
+- **Current Prayer Window Indicator:** Today's schedule distinguishes active prayer (`Now`), upcoming obligatory prayer (`Next`), `Sunrise` (`Fajr ends`), and passed prayers, alongside cached vs synced freshness metadata.
+- **Schedule Row Validation:** Added `DailyScheduleValidator` to verify non-blank slugs, matching calendar dates, parseable timestamps, and strict chronological order before persisting to Room.
+
+### Changed
+- **Mandatory-Only Next Prayer:** Excluded `Sunrise` from obligatory next-prayer selection on both Today hero countdown and Home Screen Widget while keeping it displayed in the timetable.
+- **On-Demand GPS Permission:** Removed the automatic first-launch GPS permission prompt; location permission is now requested only when explicitly initiated by the user.
+- **5 Obligatory Prayer Alerts:** Restricted notification chips and `AlarmManager` rolling scheduling (capped at 50 alarms) to `Fajr`, `Dhuhr`, `Asr`, `Maghrib`, and `Isha`.
+- **Release Pipeline Hardening:** Removed automatic `main`-branch publishing and debug-keystore fallback from `.github/workflows/release.yml`. Releases require explicit `v*` tags or manual dispatch with permanent `upload` keystore secrets, and automatically update `version.json`.
+- **Upgraded Documentation:** Refreshed `README.md` with architecture diagrams, update security details, ACJU zone coverage, and permanent signing setup instructions.
+
+### Fixed
+- Fixed off-by-one rolling schedule date retrieval (`0 until daysCount` instead of `0..daysCount`).
+- Immediately cancel and reschedule rolling prayer alarms when switching ACJU zones manually or via GPS (including offline).
+- Awaited Home Screen Widget updates synchronously inside broadcast receivers' `goAsync()` coroutines (`PrayerRescheduleReceiver` and `PrayerAlarmReceiver`).
+- Dynamic `BuildConfig.VERSION_NAME` sent in API `User-Agent` header.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

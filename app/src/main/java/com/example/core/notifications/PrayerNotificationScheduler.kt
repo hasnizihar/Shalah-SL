@@ -230,7 +230,7 @@ class PrayerNotificationScheduler(
 
         val leadLabel = if (preAlertMinutes > 0) "$preAlertMinutes min pre-alert" else "At prayer time"
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_salahsl)
             .setContentTitle("SalahSL Test Alert · $locationName")
             .setContentText("Prayer alerts active ($leadLabel · ${soundStyle.label}).")
             .setPriority(

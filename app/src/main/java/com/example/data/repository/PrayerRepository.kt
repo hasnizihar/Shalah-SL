@@ -20,6 +20,7 @@ import com.example.domain.model.MonthSyncMetadata
 import com.example.domain.model.OfflineStorageSummary
 import com.example.domain.model.UserPrefs
 import com.example.domain.model.YearSyncResult
+import com.example.domain.usecase.DailyScheduleValidator
 import com.example.domain.usecase.PerpetualScheduleProjector
 import com.example.domain.usecase.YearSyncValidator
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,8 @@ class PrayerRepository(
     private val dao: SalahSlDao,
     private val prefsStore: UserPreferencesStore,
     private val timeEngine: ColomboTimeEngine = ColomboTimeEngine(),
-    private val yearValidator: YearSyncValidator = YearSyncValidator(timeEngine),
+    private val scheduleValidator: DailyScheduleValidator = DailyScheduleValidator(timeEngine),
+    private val yearValidator: YearSyncValidator = YearSyncValidator(timeEngine, scheduleValidator),
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     @Volatile
@@ -100,7 +102,8 @@ class PrayerRepository(
 
     suspend fun getRollingSchedules(slug: String, startDate: LocalDate, daysCount: Int = 10): List<DailyPrayerTimes> =
         withContext(Dispatchers.IO) {
-            val targetDates = (0..daysCount).map { offset -> startDate.plusDays(offset.toLong()) }
+            if (daysCount <= 0) return@withContext emptyList()
+            val targetDates = (0 until daysCount).map { offset -> startDate.plusDays(offset.toLong()) }
             val rowsByMonth = targetDates
                 .map { it.monthValue }
                 .distinct()
@@ -181,8 +184,9 @@ class PrayerRepository(
                     // opportunistically cache today's schedule if included in the response
                     runCatching {
                         val payload = SalahSlJsonParser.parseSchedulePayload(todayRes.value, parsed.slug)
-                        if (payload.days.isNotEmpty()) {
-                            dao.upsertDailySchedules(payload.days.map { DailyPrayerTimesEntity.fromDomain(it) })
+                        val validDays = scheduleValidator.filterValid(payload.days)
+                        if (validDays.isNotEmpty()) {
+                            dao.upsertDailySchedules(validDays.map { DailyPrayerTimesEntity.fromDomain(it) })
                         }
                     }
                     ApiResult.Success(parsed)
@@ -250,7 +254,14 @@ class PrayerRepository(
                         SalahSlApiError.UnexpectedError(200, "Failed to parse monthly schedule response."),
                     )
                 }
-                val savedMeta = persistMonthPayload(slug, effectiveYear, month, payload, now, existingMeta?.sourcePdfUrl)
+                val validDays = scheduleValidator.filterValid(payload.days)
+                if (payload.days.isNotEmpty() && validDays.isEmpty()) {
+                    return@withContext ApiResult.Failure(
+                        SalahSlApiError.UnexpectedError(200, "Invalid prayer schedule payload."),
+                    )
+                }
+                val validatedPayload = payload.copy(days = validDays)
+                val savedMeta = persistMonthPayload(slug, effectiveYear, month, validatedPayload, now, existingMeta?.sourcePdfUrl)
                 ApiResult.Success(
                     savedMeta.copy(
                         year = year,
@@ -303,7 +314,8 @@ class PrayerRepository(
                     val payload = runCatching {
                         SalahSlJsonParser.parseSchedulePayload(dateRes.value, slug)
                     }.getOrNull()
-                    val day = payload?.days?.firstOrNull { it.date == fetchDateStr } ?: payload?.days?.firstOrNull()
+                    val validDays = payload?.days?.let { scheduleValidator.filterValid(it) }.orEmpty()
+                    val day = validDays.firstOrNull { it.date == fetchDateStr } ?: validDays.firstOrNull()
                     if (day != null) {
                         dao.upsertDailySchedules(listOf(DailyPrayerTimesEntity.fromDomain(day)))
                         ApiResult.Success(PerpetualScheduleProjector.projectToDate(day, tomorrowDate))
@@ -361,7 +373,7 @@ class PrayerRepository(
                 }.getOrNull()
                 if (parsed != null) {
                     rangePdfUrl = parsed.sourcePdfUrl
-                    parsed.days.forEach { allDays[it.date] = it }
+                    scheduleValidator.filterValid(parsed.days).forEach { allDays[it.date] = it }
                 }
             }
             is ApiResult.Failure -> {
@@ -413,13 +425,14 @@ class PrayerRepository(
                         val payload = runCatching {
                             SalahSlJsonParser.parseSchedulePayload(monthRes.value, slug)
                         }.getOrNull()
-                        if (payload != null && payload.days.isNotEmpty()) {
-                            payload.days.forEach { allDays[it.date] = it }
+                        val validMonthDays = payload?.days?.let { scheduleValidator.filterValid(it) }.orEmpty()
+                        if (payload != null && validMonthDays.isNotEmpty()) {
+                            validMonthDays.forEach { allDays[it.date] = it }
                             persistMonthPayload(
                                 slug = slug,
                                 year = syncYear,
                                 month = month,
-                                payload = payload,
+                                payload = payload.copy(days = validMonthDays),
                                 syncedAtMs = nowMsProvider(),
                                 fallbackPdfUrl = existingMetaMap[month]?.sourcePdfUrl,
                             )
@@ -502,8 +515,9 @@ class PrayerRepository(
         val res = safeApiCall { api.getTodayBySlug(slug) }
         if (res is ApiResult.Success) {
             val payload = runCatching { SalahSlJsonParser.parseSchedulePayload(res.value, slug) }.getOrNull()
-            if (payload != null && payload.days.isNotEmpty()) {
-                dao.upsertDailySchedules(payload.days.map { DailyPrayerTimesEntity.fromDomain(it) })
+            val validDays = payload?.days?.let { scheduleValidator.filterValid(it) }.orEmpty()
+            if (validDays.isNotEmpty()) {
+                dao.upsertDailySchedules(validDays.map { DailyPrayerTimesEntity.fromDomain(it) })
             }
         }
     }
@@ -516,7 +530,9 @@ class PrayerRepository(
         syncedAtMs: Long,
         fallbackPdfUrl: String?,
     ): MonthSyncMetadata {
-        val filtered = payload.days.filter { it.year == year && it.month == month }.distinctBy { it.date }
+        val filtered = scheduleValidator.filterValid(payload.days)
+            .filter { it.year == year && it.month == month }
+            .distinctBy { it.date }
         if (filtered.isNotEmpty()) {
             dao.upsertDailySchedules(filtered.map { DailyPrayerTimesEntity.fromDomain(it) })
         }

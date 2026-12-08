@@ -15,6 +15,7 @@ import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimeFormat
+import com.example.domain.model.UpdatePrefs
 import com.example.domain.model.UserPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -41,6 +42,11 @@ class UserPreferencesStore(private val context: Context) {
         val NOTIF_SOUND = stringPreferencesKey("notif_sound_style")
         val RATE_LIMIT_BACKOFF_UNTIL = longPreferencesKey("rate_limit_backoff_until_ms")
         val SCHEDULED_ALARM_CODES = stringSetPreferencesKey("scheduled_alarm_request_codes")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
+        val NOTIFIED_UPDATE_VERSION_CODE = intPreferencesKey("notified_update_version_code")
+        val CACHED_LATEST_VERSION_NAME = stringPreferencesKey("cached_latest_version_name")
+        val CACHED_LATEST_VERSION_CODE = intPreferencesKey("cached_latest_version_code")
     }
 
     val userPrefsFlow: Flow<UserPrefs> = context.salahSlDataStore.data.map { prefs ->
@@ -52,7 +58,10 @@ class UserPreferencesStore(private val context: Context) {
             PrayerSlot.ISHA.key,
         )
         val rawSlots = prefs[Keys.NOTIF_SLOTS] ?: defaultSlots
-        val enabledSlots = rawSlots.mapNotNull { PrayerSlot.fromKey(it) }.toSet()
+        val enabledSlots = rawSlots
+            .mapNotNull { PrayerSlot.fromKey(it) }
+            .filter { it.isObligatory }
+            .toSet()
 
         UserPrefs(
             slug = prefs[Keys.SLUG] ?: UserPrefs.DEFAULT_LOCATION_SLUG,
@@ -75,7 +84,19 @@ class UserPreferencesStore(private val context: Context) {
         )
     }
 
+    val updatePrefsFlow: Flow<UpdatePrefs> = context.salahSlDataStore.data.map { prefs ->
+        UpdatePrefs(
+            lastCheckedAtMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            dismissedVersionCode = prefs[Keys.DISMISSED_UPDATE_VERSION_CODE] ?: 0,
+            notifiedVersionCode = prefs[Keys.NOTIFIED_UPDATE_VERSION_CODE] ?: 0,
+            cachedLatestVersionName = prefs[Keys.CACHED_LATEST_VERSION_NAME]?.takeIf { it.isNotBlank() },
+            cachedLatestVersionCode = prefs[Keys.CACHED_LATEST_VERSION_CODE] ?: 0,
+        )
+    }
+
     suspend fun getUserPrefsOnce(): UserPrefs = userPrefsFlow.first()
+
+    suspend fun getUpdatePrefsOnce(): UpdatePrefs = updatePrefsFlow.first()
 
     suspend fun setSelectedLocation(
         slug: String,
@@ -118,7 +139,10 @@ class UserPreferencesStore(private val context: Context) {
             val current = userPrefsFrom(prefs).notificationPrefs
             val updated = transform(current)
             prefs[Keys.NOTIF_MASTER] = updated.masterEnabled
-            prefs[Keys.NOTIF_SLOTS] = updated.enabledSlots.map { it.key }.toSet()
+            prefs[Keys.NOTIF_SLOTS] = updated.enabledSlots
+                .filter { it.isObligatory }
+                .map { it.key }
+                .toSet()
             prefs[Keys.NOTIF_PRE_ALERT_MIN] = updated.preAlertMinutes
             prefs[Keys.NOTIF_SOUND] = updated.soundStyle.wireValue
         }
@@ -139,6 +163,30 @@ class UserPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun recordUpdateCheck(
+        checkedAtMs: Long,
+        latestVersionName: String? = null,
+        latestVersionCode: Int? = null,
+    ) {
+        context.salahSlDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = checkedAtMs
+            if (!latestVersionName.isNullOrBlank()) {
+                prefs[Keys.CACHED_LATEST_VERSION_NAME] = latestVersionName
+            }
+            if (latestVersionCode != null && latestVersionCode > 0) {
+                prefs[Keys.CACHED_LATEST_VERSION_CODE] = latestVersionCode
+            }
+        }
+    }
+
+    suspend fun setDismissedUpdateVersionCode(versionCode: Int) {
+        context.salahSlDataStore.edit { it[Keys.DISMISSED_UPDATE_VERSION_CODE] = versionCode }
+    }
+
+    suspend fun setNotifiedUpdateVersionCode(versionCode: Int) {
+        context.salahSlDataStore.edit { it[Keys.NOTIFIED_UPDATE_VERSION_CODE] = versionCode }
+    }
+
     private fun userPrefsFrom(prefs: Preferences): UserPrefs {
         val defaultSlots = setOf(
             PrayerSlot.FAJR.key,
@@ -149,6 +197,7 @@ class UserPreferencesStore(private val context: Context) {
         )
         val enabledSlots = (prefs[Keys.NOTIF_SLOTS] ?: defaultSlots)
             .mapNotNull { PrayerSlot.fromKey(it) }
+            .filter { it.isObligatory }
             .toSet()
         return UserPrefs(
             notificationPrefs = NotificationPrefs(

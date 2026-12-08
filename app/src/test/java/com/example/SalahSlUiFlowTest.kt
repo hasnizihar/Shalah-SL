@@ -204,9 +204,10 @@ class SalahSlUiFlowTest {
     }
 
     @Test
-    fun `settings screen renders offline sync widget pin button and triggers callbacks`() {
+    fun `settings screen renders offline sync widget pin app updates and triggers callbacks`() {
         var syncTriggered = false
         var pinTriggered = false
+        var checkUpdatesTriggered = false
         val settingsState = SettingsUiState(
             userPrefs = UserPrefs(slug = "colombo", locationName = "Colombo"),
             offlineSummary = OfflineStorageSummary("colombo", 2026, 12, 365, System.currentTimeMillis()),
@@ -237,6 +238,7 @@ class SalahSlUiFlowTest {
                     onSyncFullYear = { syncTriggered = true },
                     onRefreshHealth = {},
                     onOpenAcjuWeb = {},
+                    onCheckForUpdates = { checkUpdatesTriggered = true },
                     canPinWidget = true,
                     onPinWidget = { pinTriggered = true },
                 )
@@ -246,10 +248,13 @@ class SalahSlUiFlowTest {
 
         composeRule.onNodeWithTag("sync_full_year_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("pin_widget_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("app_updates_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("check_updates_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("app_version_note").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
 
         assertTrue(syncTriggered)
         assertTrue(pinTriggered)
+        assertTrue(checkUpdatesTriggered)
     }
 }

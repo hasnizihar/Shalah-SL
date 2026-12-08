@@ -2,103 +2,183 @@ name: Release APK
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g., v1.0.0)'
+        description: 'Release tag to publish (must match Gradle versionName, e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
+      mandatory:
+        description: 'Mark this update as mandatory in version.json'
+        required: false
+        type: boolean
+        default: false
+      min_supported_version_code:
+        description: 'Minimum supported versionCode in version.json'
+        required: false
+        default: '1'
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Configure required reviewers on the 'release' GitHub Environment to enforce
+    # manual approval before signing secrets unlock or a GitHub Release is published.
+    environment: release
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Resolve release tag and check status
+      - name: Fetch live version.json from origin/main for regression check
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git show origin/main:version.json > /tmp/live_version.json
+
+      - name: Validate release tag and Gradle identity
         id: meta
         env:
-          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_MANDATORY: ${{ github.event.inputs.mandatory }}
+          INPUT_MIN_CODE: ${{ github.event.inputs.min_supported_version_code }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-            SHOULD_RELEASE="true"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${GITHUB_REF_NAME}"
-            SHOULD_RELEASE="true"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            RESOLVED_TAG="$INPUT_TAG"
+            RESOLVED_MANDATORY="${INPUT_MANDATORY:-false}"
+            RESOLVED_MIN_CODE="${INPUT_MIN_CODE:-1}"
           else
-            VERSION=$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-            TAG="v${VERSION:-1.0.0}"
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              echo "Release $TAG already exists on GitHub; skipping automatic branch release."
-              SHOULD_RELEASE="false"
-            else
-              echo "Release $TAG does not exist yet; publishing automatically from main."
-              SHOULD_RELEASE="true"
-            fi
+            RESOLVED_TAG="$REF_NAME"
+            RESOLVED_MANDATORY="false"
+            RESOLVED_MIN_CODE="1"
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+
+          python3 .github/scripts/release_guard.py validate-metadata \
+            --tag "$RESOLVED_TAG" \
+            --gradle app/build.gradle.kts \
+            --manifest /tmp/live_version.json \
+            --min-code "$RESOLVED_MIN_CODE" \
+            --mandatory "$RESOLVED_MANDATORY" \
+            --expected-package com.aistudio.salahsl.kxmqvr
+
+      - name: Verify permanent release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are required. Refusing to publish an unsigned or debug-signed release APK."
+            exit 1
+          fi
 
       - name: Set up JDK 21
-        if: steps.meta.outputs.should_release == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
       - name: Setup Gradle
-        if: steps.meta.outputs.should_release == 'true'
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare debug keystore
-        if: steps.meta.outputs.should_release == 'true'
+      - name: Decode and validate release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+          if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+            echo "::error::Keystore is missing required keyAlias 'upload' configured in app/build.gradle.kts."
+            rm -f my-upload-key.jks
+            exit 1
+          fi
+
+      - name: Prepare debug keystore for unit tests only
+        run: |
+          set -euo pipefail
           if [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
           else
-            keytool -genkeypair -v -keystore debug.keystore \
+            keytool -genkeypair -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Grant execute permission for gradlew
-        if: steps.meta.outputs.should_release == 'true'
         run: chmod +x gradlew
 
       - name: Run unit tests
-        if: steps.meta.outputs.should_release == 'true'
         run: ./gradlew :app:testDebugUnitTest
 
-      - name: Build APK and prepare release notes
-        if: steps.meta.outputs.should_release == 'true'
+      - name: Run release guard unit tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
+      - name: Build signed release APK
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          TAG: ${{ steps.meta.outputs.tag }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           mkdir -p dist
-          TAG="${{ steps.meta.outputs.tag }}"
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-            export KEYSTORE_PATH="$PWD/my-upload-key.jks"
-            ./gradlew :app:assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "dist/SalahSL-${TAG}.apk"
-          else
-            echo "Release signing secrets not configured; building installable APK with project debug keystore."
-            ./gradlew :app:assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "dist/SalahSL-${TAG}.apk"
+          export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+          ./gradlew :app:assembleRelease
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Expected release APK not produced at $APK_SRC."
+            exit 1
           fi
+          cp "$APK_SRC" "dist/SalahSL-${TAG}.apk"
+
+      - name: Inspect and verify signed APK with Android SDK tools
+        id: build
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          EXPECTED_PACKAGE: ${{ steps.meta.outputs.package_id }}
+          EXPECTED_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          EXPECTED_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::Android SDK build-tools not found on runner."
+            exit 1
+          fi
+          BUILD_TOOLS_DIR="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          AAPT2="$BUILD_TOOLS_DIR/aapt2"
+          if [ ! -x "$APKSIGNER" ] || [ ! -x "$AAPT2" ]; then
+            echo "::error::Required Android SDK tools (apksigner/aapt2) missing in $BUILD_TOOLS_DIR."
+            exit 1
+          fi
+
+          APK_FILE="dist/SalahSL-${TAG}.apk"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_FILE"
+          "$AAPT2" dump badging "$APK_FILE" > dist/apk_badging.txt
+
+          python3 .github/scripts/release_guard.py validate-apk \
+            --apk "$APK_FILE" \
+            --badging-file dist/apk_badging.txt \
+            --expected-package "$EXPECTED_PACKAGE" \
+            --expected-version-name "$EXPECTED_VERSION_NAME" \
+            --expected-version-code "$EXPECTED_VERSION_CODE"
+
           (cd dist && sha256sum "SalahSL-${TAG}.apk" > SHA256SUMS.txt)
 
           NOTES_FILE="docs/RELEASE_NOTES_${TAG}.md"
@@ -108,8 +188,11 @@ jobs:
             printf "## SalahSL %s\n\nDownload \`SalahSL-%s.apk\` below and install on Android 7.0+.\n" "$TAG" "$TAG" > dist/release_notes.md
           fi
 
+      - name: Clean up decoded release keystore
+        if: always()
+        run: rm -f my-upload-key.jks /tmp/live_version.json
+
       - name: Publish GitHub Release
-        if: steps.meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -119,3 +202,67 @@ jobs:
           files: |
             dist/SalahSL-${{ steps.meta.outputs.tag }}.apk
             dist/SHA256SUMS.txt
+
+      - name: Verify published GitHub Release APK reachability and SHA-256
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/SalahSL-${TAG}.apk"
+          python3 .github/scripts/release_guard.py verify-published-asset \
+            --url "$ASSET_URL" \
+            --expected-sha256 "$APK_SHA256" \
+            --repo "$REPO" \
+            --expected-tag "$TAG" \
+            --attempts 6 \
+            --retry-delay 5
+
+      - name: Update version.json manifest on main
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
+          MANDATORY: ${{ steps.meta.outputs.mandatory }}
+          MIN_CODE: ${{ steps.meta.outputs.min_supported_version_code }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES_COPY="/tmp/release_notes_${TAG}.md"
+          if [ -f "docs/RELEASE_NOTES_${TAG}.md" ]; then
+            cp "docs/RELEASE_NOTES_${TAG}.md" "$NOTES_COPY"
+          else
+            rm -f "$NOTES_COPY"
+          fi
+
+          GUARD_COPY="/tmp/release_guard_${TAG}.py"
+          cp .github/scripts/release_guard.py "$GUARD_COPY"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+
+          python3 "$GUARD_COPY" update-manifest \
+            --manifest version.json \
+            --tag "$TAG" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --apk-sha256 "$APK_SHA256" \
+            --repo "$REPO" \
+            --mandatory "$MANDATORY" \
+            --min-code "$MIN_CODE" \
+            --notes-file "${NOTES_COPY}"
+
+          rm -f "$NOTES_COPY" "$GUARD_COPY"
+          if ! git diff --quiet version.json; then
+            git add version.json
+            git commit -m "chore(release): update version.json for ${TAG} [skip ci]"
+            git push origin main
+          fi
+
+      - name: Clean up temporary release artifacts
+        if: always()
+        run: rm -rf dist /tmp/release_notes_*.md /tmp/release_guard_*.py

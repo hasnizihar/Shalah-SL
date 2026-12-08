@@ -14,10 +14,11 @@ data class YearCoverageReport(
 
 class YearSyncValidator(
     private val timeEngine: ColomboTimeEngine = ColomboTimeEngine(),
+    private val scheduleValidator: DailyScheduleValidator = DailyScheduleValidator(timeEngine),
 ) {
     /**
      * Validates a full-year or multi-month API response per calendar month.
-     * Never assumes HTTP 200 returned every requested date or a verified PDF URL.
+     * Never assumes HTTP 200 returned every requested date, valid times, or a verified PDF URL.
      */
     fun validateYearPayload(
         slug: String,
@@ -27,7 +28,7 @@ class YearSyncValidator(
         syncedAtMs: Long,
         existingMetadataByMonth: Map<Int, MonthSyncMetadata> = emptyMap(),
     ): YearCoverageReport {
-        val validYearDays = days
+        val validYearDays = scheduleValidator.filterValid(days)
             .filter { it.year == year && it.month in 1..12 }
             .distinctBy { it.date }
 

@@ -8,6 +8,8 @@ import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.TimeFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -82,5 +84,47 @@ class PrayerNotificationPlannerTest {
 
         val alarms = planner.planRollingAlarms("colombo", "Colombo", schedules, prefs, TimeFormat.H24, now)
         assertTrue(alarms.isEmpty())
+    }
+
+    @Test
+    fun `sunrise slot is strictly excluded and pending alarms cap at 50 for 10 obligatory days`() {
+        val now = ZonedDateTime.of(2026, 12, 6, 0, 1, 0, 0, colomboZone)
+        val schedules = buildScheduleRange(LocalDate.of(2026, 12, 6), 15)
+        val prefsWithLegacySunrise = NotificationPrefs(
+            masterEnabled = true,
+            enabledSlots = PrayerSlot.entries.toSet(), // includes SUNRISE
+            preAlertMinutes = 0,
+            soundStyle = NotificationSoundStyle.CHIME,
+        )
+
+        assertFalse(prefsWithLegacySunrise.isSlotEnabled(PrayerSlot.SUNRISE))
+        assertEquals(5, prefsWithLegacySunrise.activeObligatorySlots.size)
+
+        val alarms = planner.planRollingAlarms(
+            slug = "colombo",
+            locationName = "Colombo",
+            schedules = schedules,
+            prefs = prefsWithLegacySunrise,
+            timeFormat = TimeFormat.H12,
+            now = now,
+        )
+
+        assertEquals(50, alarms.size)
+        assertTrue(alarms.none { it.slot == PrayerSlot.SUNRISE })
+
+        val onlySunrisePrefs = NotificationPrefs(
+            masterEnabled = true,
+            enabledSlots = setOf(PrayerSlot.SUNRISE),
+        )
+        assertTrue(
+            planner.planRollingAlarms("colombo", "Colombo", schedules, onlySunrisePrefs, TimeFormat.H24, now).isEmpty(),
+        )
+    }
+
+    @Test
+    fun `request codes are distinct across ACJU zones for identical date and slot`() {
+        val colomboCode = planner.computeDeterministicRequestCode("colombo", "2026-12-06", PrayerSlot.FAJR, 0)
+        val kandyCode = planner.computeDeterministicRequestCode("kandy", "2026-12-06", PrayerSlot.FAJR, 0)
+        assertNotEquals(colomboCode, kandyCode)
     }
 }

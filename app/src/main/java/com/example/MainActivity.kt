@@ -74,11 +74,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.common.ShareCardGenerator
 import com.example.core.designsystem.SalahSlTheme
+import com.example.core.update.AppUpdateNotifier
 import com.example.feature.SalahSlViewModel
 import com.example.feature.location.LocationPickerSheet
 import com.example.feature.monthly.MonthlyScreen
 import com.example.feature.settings.SettingsScreen
 import com.example.feature.today.TodayScreen
+import com.example.feature.update.UpdateAvailableSheet
+import java.io.File
 
 private const val ROUTE_TODAY = "today"
 private const val ROUTE_MONTHLY = "monthly"
@@ -117,9 +120,13 @@ private val TOP_LEVEL_DESTINATIONS = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private var pendingOpenUpdateSheet by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingOpenUpdateSheet =
+            intent?.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATE_SHEET, false) == true
         val container = (application as SalahSlApplication).container
 
         setContent {
@@ -132,8 +139,18 @@ class MainActivity : ComponentActivity() {
                 SalahSlAppShell(
                     viewModel = viewModel,
                     container = container,
+                    openUpdateSheetRequested = pendingOpenUpdateSheet,
+                    onConsumeOpenUpdateSheet = { pendingOpenUpdateSheet = false },
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(AppUpdateNotifier.EXTRA_OPEN_UPDATE_SHEET, false)) {
+            pendingOpenUpdateSheet = true
         }
     }
 }
@@ -142,6 +159,8 @@ class MainActivity : ComponentActivity() {
 private fun SalahSlAppShell(
     viewModel: SalahSlViewModel,
     container: AppContainer,
+    openUpdateSheetRequested: Boolean,
+    onConsumeOpenUpdateSheet: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -154,13 +173,13 @@ private fun SalahSlAppShell(
     val todayState by viewModel.todayUiState.collectAsStateWithLifecycle()
     val monthlyState by viewModel.monthlyUiState.collectAsStateWithLifecycle()
     val settingsState by viewModel.settingsUiState.collectAsStateWithLifecycle()
+    val updateState by viewModel.appUpdateUiState.collectAsStateWithLifecycle()
+    val pendingInstallApkPath by viewModel.pendingInstallApkPath.collectAsStateWithLifecycle()
     val locations by viewModel.locations.collectAsStateWithLifecycle()
-    val isPrefsLoaded by viewModel.isPrefsLoaded.collectAsStateWithLifecycle()
     val gpsFeedbackMessage by viewModel.gpsFeedbackMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showLocationPicker by rememberSaveable { mutableStateOf(false) }
-    var firstLaunchGpsDispatched by rememberSaveable { mutableStateOf(false) }
 
     // Foreground location permission launcher (accepts either Precise or Approximate)
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -188,15 +207,35 @@ private fun SalahSlAppShell(
         }
     }
 
-    // Prompt GPS detection immediately once on very first launch after DataStore finishes loading
-    LaunchedEffect(isPrefsLoaded, todayState.userPrefs.hasPromptedInitialGps) {
-        if (isPrefsLoaded && !todayState.userPrefs.hasPromptedInitialGps && !firstLaunchGpsDispatched) {
-            firstLaunchGpsDispatched = true
-            if (container.locationHelper.hasAnyLocationPermission()) {
-                viewModel.detectLocationWithGps()
-            } else {
-                locationPermissionLauncher.launch(container.locationHelper.requiredPermissions())
-            }
+    // Unknown-sources install permission launcher (API 26+)
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        viewModel.onUnknownSourcesPermissionReturned()
+    }
+
+    // Open in-app update sheet when user taps the system update notification
+    LaunchedEffect(openUpdateSheetRequested) {
+        if (openUpdateSheetRequested) {
+            onConsumeOpenUpdateSheet()
+            viewModel.openUpdateSheet()
+        }
+    }
+
+    // Launch Android's system package installer once a downloaded APK passes dual verification
+    LaunchedEffect(pendingInstallApkPath) {
+        val path = pendingInstallApkPath ?: return@LaunchedEffect
+        viewModel.consumePendingInstallApkPath()
+        val apkFile = File(path)
+        if (!apkFile.exists()) {
+            viewModel.onInstallLaunchFailed("Verified APK file is no longer available. Please retry download.")
+            return@LaunchedEffect
+        }
+        val launched = runCatching {
+            context.startActivity(container.appUpdateManager.buildInstallIntent(apkFile))
+        }.isSuccess
+        if (!launched) {
+            viewModel.onInstallLaunchFailed("Could not open Android package installer on this device.")
         }
     }
 
@@ -451,6 +490,9 @@ private fun SalahSlAppShell(
                             onSyncFullYear = { viewModel.syncFullYearOffline(todayState.todayDate.year) },
                             onRefreshHealth = { viewModel.refreshApiHealth() },
                             onOpenAcjuWeb = { openExternalUrl(context, "https://salahsl.vercel.app/") },
+                            updateState = updateState,
+                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onOpenUpdateSheet = { viewModel.openUpdateSheet() },
                             canPinWidget = com.example.feature.widget.SalahSlWidgetUpdater.isPinSupported(context),
                             onPinWidget = { com.example.feature.widget.SalahSlWidgetUpdater.requestPinWidget(context) },
                         )
@@ -468,6 +510,24 @@ private fun SalahSlAppShell(
             onSelectLocation = { viewModel.selectLocation(it) },
             onUseGps = triggerGpsFlow,
             onDismiss = { showLocationPicker = false },
+        )
+    }
+
+    val activeManifest = updateState.activeManifest
+    if (updateState.showUpdateSheet && activeManifest != null) {
+        UpdateAvailableSheet(
+            state = updateState,
+            manifest = activeManifest,
+            onStartDownload = { viewModel.startUpdateDownload() },
+            onCancelDownload = { viewModel.cancelUpdateDownload() },
+            onOpenUnknownSources = {
+                runCatching {
+                    unknownSourcesLauncher.launch(container.appUpdateManager.buildUnknownSourcesIntent())
+                }
+            },
+            onInstallNow = { viewModel.requestInstallVerifiedApk() },
+            onRemindLater = { viewModel.dismissUpdateSheet(rememberDismissal = true) },
+            onDismiss = { viewModel.dismissUpdateSheet(rememberDismissal = false) },
         )
     }
 }

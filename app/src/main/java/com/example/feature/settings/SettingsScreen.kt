@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,8 @@ import com.example.R
 import com.example.core.common.PrayerFormatter
 import com.example.core.designsystem.SalahSlMonoStyles
 import com.example.core.designsystem.SalahSlTheme
+import com.example.domain.model.AppUpdateStatus
+import com.example.domain.model.AppUpdateUiState
 import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.ThemeMode
@@ -97,6 +100,12 @@ fun SettingsScreen(
     onSyncFullYear: () -> Unit,
     onRefreshHealth: () -> Unit,
     onOpenAcjuWeb: () -> Unit,
+    updateState: AppUpdateUiState = AppUpdateUiState(
+        installedVersionName = BuildConfig.VERSION_NAME,
+        installedVersionCode = BuildConfig.VERSION_CODE,
+    ),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
     canPinWidget: Boolean = false,
     onPinWidget: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -267,7 +276,7 @@ fun SettingsScreen(
                                     )
                                     if (notif.masterEnabled) {
                                         Text(
-                                            text = "${notif.enabledSlots.size} of 6 active",
+                                            text = "${notif.activeObligatorySlots.size} of 5 active",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.accent,
                                         )
@@ -342,7 +351,7 @@ fun SettingsScreen(
 
                                 HorizontalDivider(color = colors.border, thickness = 0.75.dp)
 
-                                // Compact 2×3 Interactive Prayer Chip Grid
+                                // 5 Obligatory Prayer Chip Grid (3 + 2 balanced rows)
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "Enabled prayers",
@@ -350,13 +359,13 @@ fun SettingsScreen(
                                         color = colors.foreground,
                                     )
 
-                                    PrayerSlot.entries.chunked(3).forEach { rowSlots ->
+                                    PrayerSlot.obligatoryEntries.chunked(3).forEach { rowSlots ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             rowSlots.forEach { slot ->
-                                                val enabled = slot in notif.enabledSlots
+                                                val enabled = notif.isSlotEnabled(slot)
                                                 PrayerToggleChip(
                                                     label = slot.label,
                                                     enabled = enabled,
@@ -666,6 +675,24 @@ fun SettingsScreen(
                         }
                     }
 
+                    // 3c. App Updates Section
+                    Box(modifier = Modifier.testTag("app_updates_card")) {
+                        SettingsSectionCard(title = stringResource(R.string.settings_updates_section)) {
+                            AppUpdatesSectionContent(
+                                updateState = updateState,
+                                formatter = formatter,
+                                onCheckForUpdates = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCheckForUpdates()
+                                },
+                                onOpenUpdateSheet = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenUpdateSheet()
+                                },
+                            )
+                        }
+                    }
+
                     // 4. Minimalist About Section
                     SettingsSectionCard(title = stringResource(R.string.settings_about_section)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -794,6 +821,204 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.mutedForeground.copy(alpha = 0.48f),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdatesSectionContent(
+    updateState: AppUpdateUiState,
+    formatter: PrayerFormatter,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
+) {
+    val colors = SalahSlTheme.colors
+    val status = updateState.status
+    val activeManifest = updateState.activeManifest
+    val isChecking = status is AppUpdateStatus.Checking
+
+    val badgeLabel: String
+    val badgeBg: Color
+    val badgeFg: Color
+    when (status) {
+        AppUpdateStatus.Checking -> {
+            badgeLabel = "Checking…"
+            badgeBg = colors.secondary
+            badgeFg = colors.mutedForeground
+        }
+        AppUpdateStatus.UpToDate -> {
+            badgeLabel = "Up to date"
+            badgeBg = colors.accentFill
+            badgeFg = colors.accent
+        }
+        is AppUpdateStatus.Available -> {
+            badgeLabel = "v${status.manifest.latestVersionName} available"
+            badgeBg = colors.accentFill
+            badgeFg = colors.accent
+        }
+        is AppUpdateStatus.Downloading -> {
+            val pct = status.progress?.let { "${(it * 100f).toInt().coerceIn(0, 100)}%" } ?: ""
+            badgeLabel = if (pct.isNotEmpty()) "Downloading $pct" else "Downloading…"
+            badgeBg = colors.accentFill
+            badgeFg = colors.accent
+        }
+        is AppUpdateStatus.Verifying -> {
+            badgeLabel = "Verifying…"
+            badgeBg = colors.accentFill
+            badgeFg = colors.accent
+        }
+        is AppUpdateStatus.PermissionRequired -> {
+            badgeLabel = "Permission needed"
+            badgeBg = colors.warningFill
+            badgeFg = colors.warningText
+        }
+        is AppUpdateStatus.ReadyToInstall -> {
+            badgeLabel = "Ready to install"
+            badgeBg = colors.accentFill
+            badgeFg = colors.accent
+        }
+        is AppUpdateStatus.Error -> {
+            badgeLabel = if (activeManifest != null) {
+                "v${activeManifest.latestVersionName} available"
+            } else {
+                "Check failed"
+            }
+            badgeBg = colors.warningFill
+            badgeFg = colors.warningText
+        }
+        AppUpdateStatus.Idle -> {
+            badgeLabel = if (updateState.lastCheckedAtMs > 0L) "Up to date" else "Installed"
+            badgeBg = colors.secondary
+            badgeFg = colors.mutedForeground
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Current version row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${stringResource(R.string.app_name)} v${updateState.installedVersionName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.foreground,
+                )
+                Text(
+                    text = if (updateState.lastCheckedAtMs > 0L) {
+                        "Checked ${formatter.formatRelativeSyncAge(updateState.lastCheckedAtMs)}"
+                    } else {
+                        "GitHub Releases · SHA-256 verified"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.mutedForeground,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .background(badgeBg, CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = badgeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = badgeFg,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        if (status is AppUpdateStatus.Error) {
+            Text(
+                text = status.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.warningText,
+            )
+        }
+
+        if (activeManifest != null) {
+            val primaryText = when (status) {
+                is AppUpdateStatus.Downloading -> "View download progress"
+                is AppUpdateStatus.Verifying -> "Verifying update…"
+                is AppUpdateStatus.PermissionRequired -> "Allow & install v${activeManifest.latestVersionName}"
+                is AppUpdateStatus.ReadyToInstall -> "Install v${activeManifest.latestVersionName}"
+                else -> "Update to v${activeManifest.latestVersionName}"
+            }
+            Button(
+                onClick = onOpenUpdateSheet,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primaryButtonBg,
+                    contentColor = colors.primaryButtonFg,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("check_updates_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdate,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = primaryText,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        } else {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !isChecking, onClick = onCheckForUpdates)
+                    .testTag("check_updates_button"),
+                shape = RoundedCornerShape(12.dp),
+                color = colors.secondary,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Checking for updates…",
+                            color = colors.mutedForeground,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.SystemUpdate,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.action_check_updates),
+                            color = colors.foreground,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
         }
     }

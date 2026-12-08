@@ -17,6 +17,8 @@ enum class PrayerSlot(
     ISHA("isha", "Isha", true);
 
     companion object {
+        val obligatoryEntries: List<PrayerSlot> = listOf(FAJR, DHUHR, ASR, MAGHRIB, ISHA)
+
         fun fromKey(key: String): PrayerSlot? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
     }
 }
@@ -155,7 +157,10 @@ data class NotificationPrefs(
     val preAlertMinutes: Int = 0, // 0, 5, 15, 30
     val soundStyle: NotificationSoundStyle = NotificationSoundStyle.DEFAULT,
 ) {
-    fun isSlotEnabled(slot: PrayerSlot): Boolean = masterEnabled && slot in enabledSlots
+    val activeObligatorySlots: Set<PrayerSlot>
+        get() = enabledSlots.filterTo(mutableSetOf()) { it.isObligatory }
+
+    fun isSlotEnabled(slot: PrayerSlot): Boolean = masterEnabled && slot.isObligatory && slot in enabledSlots
 }
 
 data class UserPrefs(

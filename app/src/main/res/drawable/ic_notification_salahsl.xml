@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome crescent moon and subtle star for crisp Android status bar rendering -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.2,2.5C6.95,2.5 2.7,6.75 2.7,12C2.7,17.25 6.95,21.5 12.2,21.5C15.9,21.5 19.1,19.38 20.66,16.29C19.55,16.75 18.33,17 17.05,17C11.97,17 7.85,12.88 7.85,7.8C7.85,5.82 8.48,3.99 9.54,2.5C10.39,2.5 11.29,2.5 12.2,2.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.5,5.2L18.28,7.22L20.3,8L18.28,8.78L17.5,10.8L16.72,8.78L14.7,8L16.72,7.22Z" />
+</vector>

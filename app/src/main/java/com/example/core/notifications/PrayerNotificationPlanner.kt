@@ -41,7 +41,7 @@ class PrayerNotificationPlanner(
         now: ZonedDateTime = timeEngine.getSriLankaNow(),
         windowDays: Int = DEFAULT_WINDOW_DAYS,
     ): List<ScheduledPrayerAlarm> {
-        if (!prefs.masterEnabled || prefs.enabledSlots.isEmpty()) return emptyList()
+        if (!prefs.masterEnabled || prefs.activeObligatorySlots.isEmpty()) return emptyList()
 
         val today = now.toLocalDate()
         val endDate = today.plusDays(windowDays.toLong() - 1L)
@@ -57,7 +57,7 @@ class PrayerNotificationPlanner(
             val localDate = day.localDateOrNull() ?: continue
             if (localDate.isBefore(today) || localDate.isAfter(endDate)) continue
 
-            for (slot in PrayerSlot.entries) {
+            for (slot in PrayerSlot.obligatoryEntries) {
                 if (!prefs.isSlotEnabled(slot)) continue
                 val rawTime = day.timeFor(slot)
                 val triggerInstant = timeEngine.computeTriggerInstant(
@@ -99,6 +99,6 @@ class PrayerNotificationPlanner(
 
     companion object {
         const val DEFAULT_WINDOW_DAYS = 10
-        const val MAX_PENDING_ALARMS = 60
+        const val MAX_PENDING_ALARMS = 50
     }
 }

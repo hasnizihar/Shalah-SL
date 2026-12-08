@@ -72,8 +72,9 @@ class ColomboTimeEngine(
     }
 
     /**
-     * Determines the active upcoming prayer for Today, or rolls over to Tomorrow's real Fajr
-     * after Isha has started/passed. Never reuses today's Fajr time as tomorrow's.
+     * Determines the next upcoming **obligatory** prayer for Today (excluding Sunrise),
+     * or rolls over to Tomorrow's real Fajr after Isha has started/passed.
+     * Never treats Sunrise as an obligatory prayer and never reuses today's Fajr as tomorrow's.
      */
     fun resolveNextPrayer(
         todaySchedule: DailyPrayerTimes?,
@@ -83,7 +84,7 @@ class ColomboTimeEngine(
         if (todaySchedule == null) return null
         val today = todaySchedule.localDateOrNull() ?: now.toLocalDate()
 
-        for (slot in PrayerSlot.entries) {
+        for (slot in PrayerSlot.obligatoryEntries) {
             val raw = todaySchedule.timeFor(slot)
             val target = toZonedDateTime(today, raw) ?: continue
             if (target.isAfter(now)) {
@@ -97,7 +98,7 @@ class ColomboTimeEngine(
             }
         }
 
-        // All 6 timings for today have passed (post-Isha) -> resolve tomorrow's real Fajr
+        // All 5 obligatory prayers for today have started/passed (post-Isha) -> resolve tomorrow's real Fajr
         val tomorrow = today.plusDays(1)
         val tomorrowFajrRaw = tomorrowSchedule?.takeIf { it.date == dateStr(tomorrow) }?.fajr
         if (!tomorrowFajrRaw.isNullOrBlank()) {
@@ -115,6 +116,35 @@ class ColomboTimeEngine(
         return NextPrayerStatus.TomorrowUnavailable(tomorrowDate = tomorrow)
     }
 
+    /**
+     * Returns the currently active obligatory prayer window at [now] in Asia/Colombo,
+     * or null before Fajr or between Sunrise and Dhuhr (after Fajr window has ended).
+     */
+    fun resolveCurrentPrayer(
+        todaySchedule: DailyPrayerTimes?,
+        now: ZonedDateTime = getSriLankaNow(),
+    ): PrayerSlot? {
+        if (todaySchedule == null) return null
+        val today = todaySchedule.localDateOrNull() ?: now.toLocalDate()
+
+        val fajr = toZonedDateTime(today, todaySchedule.fajr)
+        val sunrise = toZonedDateTime(today, todaySchedule.sunrise)
+        val dhuhr = toZonedDateTime(today, todaySchedule.dhuhr)
+        val asr = toZonedDateTime(today, todaySchedule.asr)
+        val maghrib = toZonedDateTime(today, todaySchedule.maghrib)
+        val isha = toZonedDateTime(today, todaySchedule.isha)
+
+        return when {
+            isha != null && !now.isBefore(isha) -> PrayerSlot.ISHA
+            maghrib != null && !now.isBefore(maghrib) -> PrayerSlot.MAGHRIB
+            asr != null && !now.isBefore(asr) -> PrayerSlot.ASR
+            dhuhr != null && !now.isBefore(dhuhr) -> PrayerSlot.DHUHR
+            sunrise != null && !now.isBefore(sunrise) -> null // Duha gap: Fajr has ended
+            fajr != null && !now.isBefore(fajr) -> PrayerSlot.FAJR
+            else -> null
+        }
+    }
+
     fun isSlotPassed(
         schedule: DailyPrayerTimes,
         slot: PrayerSlot,
@@ -126,8 +156,9 @@ class ColomboTimeEngine(
     }
 
     /**
-     * Computes the elapsed fraction (0f..1f) between the immediately preceding prayer/window
-     * boundary and the upcoming prayer (e.g., Sunrise -> Dhuhr, or Isha -> Tomorrow Fajr).
+     * Computes the elapsed fraction (0f..1f) between the immediately preceding timetable
+     * boundary and the upcoming obligatory prayer (e.g., Fajr -> Dhuhr before Sunrise,
+     * Sunrise -> Dhuhr after Sunrise, or Isha -> Tomorrow Fajr).
      */
     fun computePrayerWindowProgress(
         todaySchedule: DailyPrayerTimes?,
@@ -140,16 +171,28 @@ class ColomboTimeEngine(
 
         return when (nextStatus) {
             is NextPrayerStatus.UpcomingToday -> {
-                val slots = PrayerSlot.entries
-                val idx = slots.indexOf(nextStatus.slot)
-                val (prevLabel, startZdt) = if (idx > 0) {
-                    val prevSlot = slots[idx - 1]
-                    val start = toZonedDateTime(today, todaySchedule.timeFor(prevSlot)) ?: return null
-                    prevSlot.label to start
-                } else {
-                    // Before Fajr: approximate window from yesterday's Isha time (same clock time - 1 day)
-                    val ishaTime = parsePrayerTime(todaySchedule.isha) ?: LocalTime.of(19, 15)
-                    "Isha" to ZonedDateTime.of(today.minusDays(1), ishaTime, sriLankaZone)
+                val (prevLabel, startZdt) = when (nextStatus.slot) {
+                    PrayerSlot.FAJR -> {
+                        val ishaTime = parsePrayerTime(todaySchedule.isha) ?: LocalTime.of(19, 15)
+                        "Isha" to ZonedDateTime.of(today.minusDays(1), ishaTime, sriLankaZone)
+                    }
+                    PrayerSlot.DHUHR -> {
+                        val sunriseZdt = toZonedDateTime(today, todaySchedule.sunrise)
+                        if (sunriseZdt != null && !now.isBefore(sunriseZdt)) {
+                            "Sunrise" to sunriseZdt
+                        } else {
+                            val fajrZdt = toZonedDateTime(today, todaySchedule.fajr) ?: return null
+                            "Fajr" to fajrZdt
+                        }
+                    }
+                    else -> {
+                        val slots = PrayerSlot.entries
+                        val idx = slots.indexOf(nextStatus.slot)
+                        if (idx <= 0) return null
+                        val prevSlot = slots[idx - 1]
+                        val start = toZonedDateTime(today, todaySchedule.timeFor(prevSlot)) ?: return null
+                        prevSlot.label to start
+                    }
                 }
                 val totalSec = Duration.between(startZdt, nextStatus.targetDateTime).seconds.coerceAtLeast(1L)
                 val elapsedSec = Duration.between(startZdt, now).seconds.coerceIn(0L, totalSec)

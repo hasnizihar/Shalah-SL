@@ -81,15 +81,12 @@ class SalahSlWidgetSnapshotBuilder(
         val activeSlot = (next as? NextPrayerStatus.UpcomingToday)?.slot
 
         val (caption, name, time, remaining) = when (next) {
-            is NextPrayerStatus.UpcomingToday -> {
-                val cap = if (next.slot == PrayerSlot.SUNRISE) "FAJR ENDS AT" else "UPCOMING"
-                Quad(
-                    cap,
-                    next.slot.label,
-                    formatter.formatTime(next.rawTime, prefs.timeFormat),
-                    "in ${formatter.formatCountdownHuman(next.remainingSeconds)}",
-                )
-            }
+            is NextPrayerStatus.UpcomingToday -> Quad(
+                "UPCOMING",
+                next.slot.label,
+                formatter.formatTime(next.rawTime, prefs.timeFormat),
+                "in ${formatter.formatCountdownHuman(next.remainingSeconds)}",
+            )
             is NextPrayerStatus.TomorrowFajr -> Quad(
                 "TOMORROW (${formatter.formatShortDate(next.tomorrowDate)})",
                 "Fajr",

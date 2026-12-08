@@ -20,6 +20,7 @@
     <string name="action_send_test_alert">Send Test Alert</string>
 
     <string name="label_next_badge">Next</string>
+    <string name="label_now_badge">Now</string>
     <string name="label_today_badge">Today</string>
     <string name="label_gps_resolved">GPS</string>
     <string name="label_sunrise_subtitle">Fajr ends</string>
@@ -33,6 +34,7 @@
     <string name="settings_display_section">Display</string>
     <string name="settings_notifications_section">Prayer Alerts</string>
     <string name="settings_offline_section">Offline Schedules</string>
+    <string name="settings_updates_section">App Updates</string>
     <string name="settings_about_section">About</string>
     <string name="privacy_disclosure_text">Account-free. Location is used only on demand to match your ACJU zone.</string>
     <string name="battery_optimization_note">Allow exact alarms for punctual alerts.</string>
@@ -40,4 +42,19 @@
     <string name="widget_refresh_desc">Refresh prayer times widget</string>
     <string name="settings_widget_section">Home Screen Widget</string>
     <string name="action_pin_widget">Add Widget to Home Screen</string>
+
+    <string name="action_check_updates">Check for updates</string>
+    <string name="action_update_now">Update now</string>
+    <string name="action_retry_download">Retry download</string>
+    <string name="action_cancel_download">Cancel download</string>
+    <string name="action_allow_install_source">Allow from this source</string>
+    <string name="action_install_update">Install update</string>
+    <string name="action_remind_later">Remind me later</string>
+    <string name="action_close_for_now">Close for now</string>
+    <string name="update_sheet_title">SalahSL update available</string>
+    <string name="update_sheet_subtitle_optional">A newer verified release is ready to install.</string>
+    <string name="update_sheet_subtitle_mandatory">This release includes required reliability fixes.</string>
+    <string name="update_required_badge">Required</string>
+    <string name="update_whats_new">What\'s new</string>
+    <string name="update_verification_note">Verified via SHA-256 checksum &amp; signing certificate</string>
 </resources>

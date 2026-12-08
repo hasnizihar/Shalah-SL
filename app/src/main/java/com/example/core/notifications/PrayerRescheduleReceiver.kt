@@ -28,7 +28,7 @@ class PrayerRescheduleReceiver : BroadcastReceiver() {
                     app.container.repository.prefetchNextMonthIfNeeded(prefs.slug)
                 }
                 app.container.notificationScheduler.rescheduleRollingNotifications()
-                com.example.feature.widget.SalahSlWidgetUpdater.updateAllAsync(context)
+                com.example.feature.widget.SalahSlWidgetUpdater.updateAllSuspend(context)
             } finally {
                 pendingResult.finish()
             }

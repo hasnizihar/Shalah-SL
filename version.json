@@ -1,0 +1,14 @@
+{
+  "latestVersionName": "1.0.0",
+  "latestVersionCode": 1,
+  "releaseDate": "2026-12-07",
+  "releaseNotes": [
+    "Initial public release of SalahSL for Sri Lanka with official ACJU prayer timetables.",
+    "Perpetual multi-year schedule projection, 12-month offline sync, and home screen widget.",
+    "Local AlarmManager prayer alerts and on-demand GPS district detection across all 13 ACJU zones."
+  ],
+  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.0.0/SalahSL-v1.0.0.apk",
+  "apkSha256": "",
+  "minSupportedVersionCode": 1,
+  "mandatory": false
+}

@@ -242,6 +242,7 @@ fun TodayScreen(
                 UnifiedPrayerScheduleCard(
                     schedule = state.todaySchedule,
                     nextPrayer = state.nextPrayer,
+                    currentPrayer = state.currentPrayer,
                     nowColombo = state.nowColombo,
                     timeFormat = state.userPrefs.timeFormat,
                     timeEngine = timeEngine,
@@ -285,10 +286,15 @@ private fun TodayHeaderSection(
 ) {
     val colors = SalahSlTheme.colors
 
+    val syncAge = state.currentMonthMeta?.lastSyncedAt?.let { formatter.formatRelativeSyncAge(it) }
     val metadataLine = buildList {
         add(formatter.formatEditorialDate(state.todayDate))
         if (!hijriLabel.isNullOrBlank()) add(hijriLabel)
-        if (state.isOfflineCachedMode) add("Offline")
+        when {
+            state.isOfflineCachedMode && !syncAge.isNullOrBlank() -> add("Cached · $syncAge")
+            state.isOfflineCachedMode -> add("Offline")
+            !syncAge.isNullOrBlank() -> add("Synced $syncAge")
+        }
     }.joinToString(" · ")
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -716,11 +722,7 @@ private fun NextPrayerHeroBanner(
                 is NextPrayerStatus.UpcomingToday -> {
                     HeroCountdownContent(
                         dotAlpha = dotAlpha,
-                        caption = if (nextPrayer.slot == PrayerSlot.SUNRISE) {
-                            "SUNRISE"
-                        } else {
-                            "NEXT PRAYER"
-                        },
+                        caption = "NEXT PRAYER",
                         prayerName = nextPrayer.slot.label,
                         formattedTime = formatter.formatTime(nextPrayer.rawTime, timeFormat),
                         countdown = formatter.formatCountdown(nextPrayer.remainingSeconds),
@@ -988,6 +990,7 @@ private fun QuickActionStrip(
 private fun UnifiedPrayerScheduleCard(
     schedule: DailyPrayerTimes,
     nextPrayer: NextPrayerStatus?,
+    currentPrayer: PrayerSlot?,
     nowColombo: java.time.ZonedDateTime,
     timeFormat: TimeFormat,
     timeEngine: ColomboTimeEngine,
@@ -1008,6 +1011,7 @@ private fun UnifiedPrayerScheduleCard(
         Column(modifier = Modifier.fillMaxWidth()) {
             slots.forEachIndexed { index, slot ->
                 val isNext = slot == activeSlot
+                val isCurrent = slot == currentPrayer && !isNext
                 val isPassed = timeEngine.isSlotPassed(schedule, slot, nowColombo)
                 val formattedTime = formatter.formatTime(schedule.timeFor(slot), timeFormat)
 
@@ -1015,6 +1019,7 @@ private fun UnifiedPrayerScheduleCard(
                     slot = slot,
                     formattedTime = formattedTime,
                     isNext = isNext,
+                    isCurrent = isCurrent,
                     isPassed = isPassed,
                 )
 
@@ -1038,14 +1043,16 @@ private fun UnifiedPrayerRow(
     slot: PrayerSlot,
     formattedTime: String,
     isNext: Boolean,
+    isCurrent: Boolean,
     isPassed: Boolean,
 ) {
     val colors = SalahSlTheme.colors
     val isSunrise = slot == PrayerSlot.SUNRISE
-    val rowAlpha = if (isPassed && !isNext) 0.48f else 1f
+    val rowAlpha = if (isPassed && !isNext && !isCurrent) 0.48f else 1f
 
     val rowBg = when {
         isNext -> colors.accentFill
+        isCurrent -> colors.accentFill.copy(alpha = 0.35f)
         isSunrise -> colors.sunriseSurface
         else -> Color.Transparent
     }
@@ -1058,20 +1065,26 @@ private fun UnifiedPrayerRow(
             .semantics(mergeDescendants = true) {
                 contentDescription = buildString {
                     append("${slot.label} at $formattedTime")
-                    if (isNext) append(", upcoming next prayer")
-                    else if (isPassed) append(", passed")
+                    when {
+                        isNext -> append(", upcoming next prayer")
+                        isCurrent -> append(", current prayer time")
+                        isSunrise -> append(", sunrise, Fajr ends")
+                        isPassed -> append(", passed")
+                    }
                 }
             }
             .testTag("prayer_card_${slot.key}"),
     ) {
-        // 3dp glowing left emerald accent bar on active row
-        if (isNext) {
+        // Left accent bar: full 3dp on upcoming next prayer, subtle 2dp on active prayer window
+        if (isNext || isCurrent) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(3.dp)
+                    .width(if (isNext) 3.dp else 2.dp)
                     .fillMaxHeight()
-                    .background(colors.accentSolid),
+                    .background(
+                        if (isNext) colors.accentSolid else colors.accentSolid.copy(alpha = 0.45f),
+                    ),
             )
         }
 
@@ -1095,7 +1108,7 @@ private fun UnifiedPrayerRow(
                     contentDescription = null,
                     tint = when {
                         isNext -> colors.accent
-                        isSunrise -> colors.mutedForeground
+                        isCurrent -> colors.accent.copy(alpha = 0.85f)
                         else -> colors.mutedForeground
                     },
                     modifier = Modifier.size(18.dp),
@@ -1109,7 +1122,11 @@ private fun UnifiedPrayerRow(
                         Text(
                             text = slot.label,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = when {
+                                isNext -> FontWeight.SemiBold
+                                isCurrent -> FontWeight.SemiBold
+                                else -> FontWeight.Medium
+                            },
                             color = if (isSunrise && !isNext) colors.mutedForeground else colors.foreground,
                             maxLines = 1,
                         )
@@ -1127,6 +1144,27 @@ private fun UnifiedPrayerRow(
                                     maxLines = 1,
                                 )
                             }
+                        } else if (isCurrent) {
+                            Box(
+                                modifier = Modifier
+                                    .background(colors.secondary, CircleShape)
+                                    .border(0.75.dp, colors.accentBorder.copy(alpha = 0.7f), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.label_now_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else if (isSunrise) {
+                            Text(
+                                text = stringResource(R.string.label_sunrise_subtitle),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.mutedForeground.copy(alpha = 0.8f),
+                                maxLines = 1,
+                            )
                         } else if (isPassed) {
                             Box(
                                 modifier = Modifier
@@ -1141,9 +1179,10 @@ private fun UnifiedPrayerRow(
             Text(
                 text = formattedTime,
                 style = SalahSlMonoStyles.CardTime,
-                fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (isNext || isCurrent) FontWeight.Bold else FontWeight.Medium,
                 color = when {
                     isNext -> colors.accent
+                    isCurrent -> colors.foreground
                     isSunrise -> colors.mutedForeground
                     else -> colors.foreground
                 },

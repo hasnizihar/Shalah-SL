@@ -7,6 +7,7 @@ import com.example.domain.model.NextPrayerStatus
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.TimeFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
@@ -140,5 +141,45 @@ class ColomboTimeEngineTest {
         assertEquals("Sunrise", progress?.previousLabel)
         assertEquals("Dhuhr", progress?.nextLabel)
         assertTrue((progress?.progress ?: 0f) in 0.45f..0.55f)
+    }
+
+    @Test
+    fun `sunrise is excluded from next prayer between Fajr and Sunrise while Fajr is current`() {
+        val today = sampleDay("2026-12-06") // fajr 05:00, sunrise 06:12, dhuhr 12:08
+        val duringFajr = ZonedDateTime.of(2026, 12, 6, 5, 30, 0, 0, colomboZone)
+        val engine = ColomboTimeEngine(Clock.fixed(duringFajr.toInstant(), colomboZone))
+
+        val next = engine.resolveNextPrayer(today, null, duringFajr)
+        assertTrue(next is NextPrayerStatus.UpcomingToday)
+        assertEquals(PrayerSlot.DHUHR, (next as NextPrayerStatus.UpcomingToday).slot)
+
+        assertEquals(PrayerSlot.FAJR, engine.resolveCurrentPrayer(today, duringFajr))
+
+        val progress = engine.computePrayerWindowProgress(today, null, next, duringFajr)
+        assertEquals("Fajr", progress?.previousLabel)
+        assertEquals("Dhuhr", progress?.nextLabel)
+        assertTrue((progress?.progress ?: 0f) in 0.05f..0.15f)
+    }
+
+    @Test
+    fun `resolveCurrentPrayer returns null after Sunrise before Dhuhr and tracks each obligatory window`() {
+        val today = sampleDay("2026-12-06")
+        val engine = ColomboTimeEngine()
+
+        val beforeFajr = ZonedDateTime.of(2026, 12, 6, 4, 30, 0, 0, colomboZone)
+        val atSunrise = ZonedDateTime.of(2026, 12, 6, 6, 12, 0, 0, colomboZone)
+        val duringDuha = ZonedDateTime.of(2026, 12, 6, 8, 45, 0, 0, colomboZone)
+        val duringDhuhr = ZonedDateTime.of(2026, 12, 6, 13, 0, 0, 0, colomboZone)
+        val duringAsr = ZonedDateTime.of(2026, 12, 6, 16, 0, 0, 0, colomboZone)
+        val duringMaghrib = ZonedDateTime.of(2026, 12, 6, 18, 30, 0, 0, colomboZone)
+        val duringIsha = ZonedDateTime.of(2026, 12, 6, 21, 0, 0, 0, colomboZone)
+
+        assertNull(engine.resolveCurrentPrayer(today, beforeFajr))
+        assertNull(engine.resolveCurrentPrayer(today, atSunrise))
+        assertNull(engine.resolveCurrentPrayer(today, duringDuha))
+        assertEquals(PrayerSlot.DHUHR, engine.resolveCurrentPrayer(today, duringDhuhr))
+        assertEquals(PrayerSlot.ASR, engine.resolveCurrentPrayer(today, duringAsr))
+        assertEquals(PrayerSlot.MAGHRIB, engine.resolveCurrentPrayer(today, duringMaghrib))
+        assertEquals(PrayerSlot.ISHA, engine.resolveCurrentPrayer(today, duringIsha))
     }
 }

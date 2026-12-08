@@ -69,15 +69,19 @@ object SalahSlWidgetUpdater {
 
     fun updateAllAsync(context: Context) {
         val appContext = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            updateAllSuspend(appContext)
+        }
+    }
+
+    suspend fun updateAllSuspend(context: Context) {
+        val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
         val ids = manager.getAppWidgetIds(
             ComponentName(appContext, SalahSlWidgetProvider::class.java),
         )
         if (ids.isEmpty()) return
-
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            renderWidgets(appContext, manager, ids)
-        }
+        renderWidgets(appContext, manager, ids)
     }
 
     fun isPinSupported(context: Context): Boolean {
