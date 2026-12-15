@@ -44,8 +44,8 @@ enum class ThemeMode(val wireValue: String, val label: String) {
 
 enum class NotificationSoundStyle(val wireValue: String, val label: String) {
     DEFAULT("default", "Default"),
-    SILENT("silent", "Silent"),
-    CHIME("chime", "Short Chime");
+    ATHAN("athan", "Athan"),
+    SILENT("silent", "Silent");
 
     companion object {
         fun fromWire(value: String?): NotificationSoundStyle =

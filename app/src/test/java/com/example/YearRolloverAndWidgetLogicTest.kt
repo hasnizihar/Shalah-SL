@@ -106,7 +106,8 @@ class YearRolloverAndWidgetLogicTest {
         assertFalse(asrSlot.isPassed)
         assertFalse(ishaSlot.isActive)
         assertFalse(ishaSlot.isPassed)
-        assertEquals("3:35p", asrSlot.formattedTime)
+        assertEquals("5:06 am", fajrSlot.formattedTime)
+        assertEquals("3:35 pm", asrSlot.formattedTime)
     }
 
     @Test

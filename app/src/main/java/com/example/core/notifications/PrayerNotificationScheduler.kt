@@ -5,11 +5,13 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -37,30 +39,22 @@ class PrayerNotificationScheduler(
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val alarmSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: defaultSoundUri
+        val athanSoundUri = resolveAthanSoundUri(context)
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        val adhanChannel = NotificationChannel(
+        // Remove obsolete Short Chime channel from earlier versions so Settings stays clean.
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_PRAYER_CHIME) }
+
+        val defaultChannel = NotificationChannel(
             CHANNEL_PRAYER_ADHAN,
             "Prayer Time Alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Alerts at official ACJU Sri Lanka prayer times"
             setSound(defaultSoundUri, audioAttrs)
-            enableVibration(true)
-        }
-
-        val chimeChannel = NotificationChannel(
-            CHANNEL_PRAYER_CHIME,
-            "Prayer Short Chime",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = "Distinct chime alert for upcoming prayers"
-            setSound(alarmSoundUri, audioAttrs)
             enableVibration(true)
         }
 
@@ -74,7 +68,17 @@ class PrayerNotificationScheduler(
             enableVibration(false)
         }
 
-        nm.createNotificationChannels(listOf(adhanChannel, chimeChannel, silentChannel))
+        val athanChannel = NotificationChannel(
+            CHANNEL_PRAYER_ATHAN,
+            "Prayer Athan Alerts",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Bundled Athan call to prayer alerts"
+            setSound(athanSoundUri, audioAttrs)
+            enableVibration(true)
+        }
+
+        nm.createNotificationChannels(listOf(defaultChannel, athanChannel, silentChannel))
     }
 
     fun canScheduleExactAlarms(): Boolean {
@@ -217,6 +221,7 @@ class PrayerNotificationScheduler(
         ensureChannelsCreated()
         if (!hasNotificationPermission()) return false
 
+        val athanSoundUri = resolveAthanSoundUri(context)
         val channelId = channelForSound(soundStyle)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -229,7 +234,7 @@ class PrayerNotificationScheduler(
         )
 
         val leadLabel = if (preAlertMinutes > 0) "$preAlertMinutes min pre-alert" else "At prayer time"
-        val notification = NotificationCompat.Builder(context, channelId)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification_salahsl)
             .setContentTitle("SalahSL Test Alert · $locationName")
             .setContentText("Prayer alerts active ($leadLabel · ${soundStyle.label}).")
@@ -242,7 +247,13 @@ class PrayerNotificationScheduler(
             )
             .setAutoCancel(true)
             .setContentIntent(contentPi)
-            .build()
+
+        when (soundStyle) {
+            NotificationSoundStyle.ATHAN -> builder.setSound(athanSoundUri)
+            NotificationSoundStyle.SILENT -> builder.setSilent(true)
+            NotificationSoundStyle.DEFAULT -> Unit
+        }
+        val notification = builder.build()
 
         return try {
             NotificationManagerCompat.from(context).notify(TEST_NOTIFICATION_ID, notification)
@@ -272,8 +283,10 @@ class PrayerNotificationScheduler(
 
     companion object {
         const val CHANNEL_PRAYER_ADHAN = "salahsl_prayer_adhan"
-        const val CHANNEL_PRAYER_CHIME = "salahsl_prayer_chime"
+        const val CHANNEL_PRAYER_ATHAN = "salahsl_prayer_athan_v1"
+        const val LEGACY_CHANNEL_PRAYER_CHIME = "salahsl_prayer_chime"
         const val CHANNEL_PRAYER_SILENT = "salahsl_prayer_silent"
+        const val ATHAN_RAW_RES_NAME = "athan_sound"
 
         const val EXTRA_PRAYER_KEY = "extra_prayer_key"
         const val EXTRA_PRAYER_LABEL = "extra_prayer_label"
@@ -285,9 +298,18 @@ class PrayerNotificationScheduler(
         const val TEST_NOTIFICATION_ID = 909_001
         const val MIDNIGHT_ROLLOVER_REQUEST_CODE = 909_002
 
-        fun channelForSound(style: NotificationSoundStyle): String = when (style) {
+        fun resolveAthanSoundUri(context: Context): Uri {
+            return Uri.parse(
+                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${R.raw.athan_sound}",
+            )
+        }
+
+        fun channelForSound(
+            style: NotificationSoundStyle,
+            hasBundledAthan: Boolean = true,
+        ): String = when (style) {
             NotificationSoundStyle.DEFAULT -> CHANNEL_PRAYER_ADHAN
-            NotificationSoundStyle.CHIME -> CHANNEL_PRAYER_CHIME
+            NotificationSoundStyle.ATHAN -> if (hasBundledAthan) CHANNEL_PRAYER_ATHAN else CHANNEL_PRAYER_ADHAN
             NotificationSoundStyle.SILENT -> CHANNEL_PRAYER_SILENT
         }
     }

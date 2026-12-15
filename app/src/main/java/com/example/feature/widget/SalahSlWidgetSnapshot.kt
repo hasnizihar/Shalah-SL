@@ -128,10 +128,10 @@ class SalahSlWidgetSnapshotBuilder(
 
     private fun formatCompactStripTime(raw: String, format: TimeFormat): String {
         val full = formatter.formatTime(raw, format)
-        // Keep 5-column widget strip ultra-crisp (e.g. "5:02a" / "12:08p" in 12h, "05:02" in 24h)
+        // Keep 5-column widget strip crisp and legible (e.g. "5:02 am" / "12:08 pm" in 12h, "05:02" in 24h)
         return when (format) {
             TimeFormat.H24 -> full
-            TimeFormat.H12 -> full.replace(" AM", "a").replace(" PM", "p")
+            TimeFormat.H12 -> full.replace(" AM", " am").replace(" PM", " pm")
         }
     }
 

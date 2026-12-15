@@ -4,7 +4,16 @@ All notable changes to **SalahSL** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - Unreleased
+## [1.1.1] - 2026-12-14
+
+### Changed
+- **Athan Notification Sound Style:** Replaced **Short Chime** with **Athan** (`Default | Athan | Silent`), backed by a dedicated Android notification channel and bundled Athan audio resource. Existing users who previously selected Short Chime are safely migrated to Default, and the obsolete Short Chime channel is removed automatically.
+
+### Fixed
+- **Manual Location Offline Schedule Sync:** Fixed `"prayer time location was not found"` when tapping **Sync All 12 Months** after manually selecting an ACJU region. The location catalog now atomically replaces legacy seeded fallback slugs with canonical live ACJU slugs, automatically migrates saved legacy slugs, and retries once with a fresh catalog lookup if an API slug changes.
+- **Home Screen Widget AM/PM Display:** Updated the 5-prayer widget strip in 12-hour mode to display clear lowercase `am` / `pm` suffixes (e.g., `5:02 am`, `12:08 pm`) instead of `a` / `p`, with condensed auto-sizing typography to prevent clipping on compact home screen grids.
+
+## [1.1.0] - 2026-12-08
 
 ### Added
 - **In-App APK Update System:** Checks `version.json` on GitHub (`main`) on a 24-hour launch throttle plus on-demand manual checks in **Settings → App Updates**.

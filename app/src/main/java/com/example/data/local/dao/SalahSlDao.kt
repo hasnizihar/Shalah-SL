@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.data.local.entities.AcjuLocationEntity
 import com.example.data.local.entities.DailyPrayerTimesEntity
 import com.example.data.local.entities.MonthSyncMetadataEntity
@@ -20,6 +21,15 @@ interface SalahSlDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLocations(locations: List<AcjuLocationEntity>)
+
+    @Query("DELETE FROM acju_locations")
+    suspend fun clearLocations()
+
+    @Transaction
+    suspend fun replaceAllLocations(locations: List<AcjuLocationEntity>) {
+        clearLocations()
+        upsertLocations(locations)
+    }
 
     @Query("SELECT * FROM daily_prayer_times WHERE slug = :slug AND date = :date LIMIT 1")
     fun observeDay(slug: String, date: String): Flow<DailyPrayerTimesEntity?>

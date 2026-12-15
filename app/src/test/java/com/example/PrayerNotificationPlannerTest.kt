@@ -94,7 +94,7 @@ class PrayerNotificationPlannerTest {
             masterEnabled = true,
             enabledSlots = PrayerSlot.entries.toSet(), // includes SUNRISE
             preAlertMinutes = 0,
-            soundStyle = NotificationSoundStyle.CHIME,
+            soundStyle = NotificationSoundStyle.ATHAN,
         )
 
         assertFalse(prefsWithLegacySunrise.isSlotEnabled(PrayerSlot.SUNRISE))

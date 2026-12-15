@@ -121,8 +121,14 @@ object SalahSlJsonParser {
         val result = mutableListOf<AcjuLocation>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val slug = item.optString("slug", "").ifBlank { item.optString("id", "") }.trim()
-            val name = item.optString("name", "").ifBlank { item.optString("label", slug) }.trim()
+            val slug = (
+                optCleanString(item, "slug", "location_slug", "acju_slug", "id")
+                    ?: ""
+                ).lowercase().trim()
+            val name = (
+                optCleanString(item, "name", "label", "title")
+                    ?: slug
+                ).trim()
             if (slug.isEmpty()) continue
 
             val districts = extractStringList(item, "districts", "district")
@@ -139,7 +145,7 @@ object SalahSlJsonParser {
                 ),
             )
         }
-        return result
+        return result.distinctBy { it.slug }
     }
 
     fun parseLocationResolution(rawJson: String): LocationResolution? {

@@ -21,6 +21,7 @@ import com.example.domain.model.OfflineStorageSummary
 import com.example.domain.model.UserPrefs
 import com.example.domain.model.YearSyncResult
 import com.example.domain.usecase.DailyScheduleValidator
+import com.example.domain.usecase.LocationSlugResolver
 import com.example.domain.usecase.PerpetualScheduleProjector
 import com.example.domain.usecase.YearSyncValidator
 import kotlinx.coroutines.Dispatchers
@@ -126,9 +127,15 @@ class PrayerRepository(
         withContext(Dispatchers.IO) {
             ensureSeededLocations()
             val existing = dao.getLocationsOnce()
+            val hasUnverifiedSeededRows = existing.any { it.fetchedAt <= 0L }
             val newestFetch = existing.maxOfOrNull { it.fetchedAt } ?: 0L
             val now = nowMsProvider()
-            if (!force && existing.isNotEmpty() && newestFetch > 0L && (now - newestFetch) < SEVEN_DAYS_MS) {
+            if (!force &&
+                existing.isNotEmpty() &&
+                !hasUnverifiedSeededRows &&
+                newestFetch > 0L &&
+                (now - newestFetch) < SEVEN_DAYS_MS
+            ) {
                 return@withContext ApiResult.Success(existing.map { it.toDomain() })
             }
             if (!force && isRateLimited(now)) {
@@ -140,7 +147,8 @@ class PrayerRepository(
                     val parsed = runCatching { SalahSlJsonParser.parseLocations(res.value, now) }
                         .getOrDefault(emptyList())
                     if (parsed.isNotEmpty()) {
-                        dao.upsertLocations(parsed.map { AcjuLocationEntity.fromDomain(it) })
+                        dao.replaceAllLocations(parsed.map { AcjuLocationEntity.fromDomain(it) })
+                        reconcileSavedLocationWithCatalog(parsed)
                         ApiResult.Success(parsed)
                     } else {
                         ApiResult.Success(existing.map { it.toDomain() })
@@ -149,6 +157,90 @@ class PrayerRepository(
                 is ApiResult.Failure -> res
             }
         }
+
+    /**
+     * Resolves a manually chosen [AcjuLocation] against the live API catalog so seeded fallback
+     * slugs (e.g. `"batticaloa"`) transparently upgrade to canonical API slugs when online.
+     */
+    suspend fun resolveLocationForSelection(location: AcjuLocation): AcjuLocation =
+        withContext(Dispatchers.IO) {
+            var liveCatalog = dao.getLocationsOnce().filter { it.fetchedAt > 0L }.map { it.toDomain() }
+            if (liveCatalog.isEmpty() || liveCatalog.none { it.slug.equals(location.slug, ignoreCase = true) }) {
+                val synced = syncLocationsIfStale(force = liveCatalog.isNotEmpty())
+                if (synced is ApiResult.Success) {
+                    liveCatalog = synced.value.filter { it.fetchedAt > 0L }
+                }
+            }
+            if (liveCatalog.isEmpty()) return@withContext location
+            LocationSlugResolver.resolve(
+                requestedSlug = location.slug,
+                locationName = location.name,
+                district = location.districts.firstOrNull(),
+                catalog = liveCatalog,
+            ) ?: location
+        }
+
+    private suspend fun reconcileSavedLocationWithCatalog(catalog: List<AcjuLocation>) {
+        if (catalog.isEmpty()) return
+        val prefs = prefsStore.getUserPrefsOnce()
+        if (catalog.any { it.slug == prefs.slug }) return
+        val resolved = LocationSlugResolver.resolve(
+            requestedSlug = prefs.slug,
+            locationName = prefs.locationName,
+            district = prefs.resolvedDistrict,
+            catalog = catalog,
+        ) ?: return
+        if (resolved.slug != prefs.slug) {
+            prefsStore.setSelectedLocation(
+                slug = resolved.slug,
+                locationName = resolved.name,
+                district = prefs.resolvedDistrict ?: resolved.districts.firstOrNull(),
+                dsDivision = prefs.resolvedDsDivision,
+                isGpsResolved = prefs.isGpsResolved,
+            )
+        }
+    }
+
+    private suspend fun resolveCanonicalSlugForApi(
+        requestedSlug: String,
+        forceRefreshLocations: Boolean = false,
+    ): String {
+        val cleanRequested = requestedSlug.trim()
+        if (cleanRequested.isEmpty()) return UserPrefs.DEFAULT_LOCATION_SLUG
+
+        var liveCatalog = dao.getLocationsOnce().filter { it.fetchedAt > 0L }.map { it.toDomain() }
+        val needsSync = forceRefreshLocations ||
+            liveCatalog.isEmpty() ||
+            liveCatalog.none { it.slug == cleanRequested }
+
+        if (needsSync) {
+            val synced = syncLocationsIfStale(force = forceRefreshLocations)
+            if (synced is ApiResult.Success) {
+                liveCatalog = synced.value.filter { it.fetchedAt > 0L }
+            }
+        }
+        if (liveCatalog.isEmpty()) return cleanRequested.lowercase()
+
+        val prefs = prefsStore.getUserPrefsOnce()
+        val matchingPrefs = prefs.slug.equals(cleanRequested, ignoreCase = true)
+        val resolved = LocationSlugResolver.resolve(
+            requestedSlug = cleanRequested,
+            locationName = if (matchingPrefs) prefs.locationName else null,
+            district = if (matchingPrefs) prefs.resolvedDistrict else null,
+            catalog = liveCatalog,
+        ) ?: return cleanRequested.lowercase()
+
+        if (matchingPrefs && resolved.slug != prefs.slug) {
+            prefsStore.setSelectedLocation(
+                slug = resolved.slug,
+                locationName = resolved.name,
+                district = prefs.resolvedDistrict ?: resolved.districts.firstOrNull(),
+                dsDivision = prefs.resolvedDsDivision,
+                isGpsResolved = prefs.isGpsResolved,
+            )
+        }
+        return resolved.slug
+    }
 
     suspend fun resolveGpsCoordinates(lat: Double, lng: Double): ApiResult<LocationResolution> =
         withContext(Dispatchers.IO) {
@@ -213,7 +305,8 @@ class PrayerRepository(
         force: Boolean = false,
     ): ApiResult<MonthSyncMetadata?> = withContext(Dispatchers.IO) {
         val now = nowMsProvider()
-        val existingMeta = dao.getMonthMetadataPerpetualOnce(slug, month)
+        var effectiveSlug = resolveCanonicalSlugForApi(slug, forceRefreshLocations = false)
+        val existingMeta = dao.getMonthMetadataPerpetualOnce(effectiveSlug, month)
         val isFreshAndComplete = existingMeta != null &&
             existingMeta.isComplete &&
             (now - existingMeta.lastSyncedAt) < SEVEN_DAYS_MS
@@ -234,7 +327,16 @@ class PrayerRepository(
 
         val primaryYear = resolveCanonicalSyncYear(year)
         var effectiveYear = primaryYear
-        var res = safeApiCall { api.getMonthlyPrayerTimes(slug, primaryYear, month) }
+        var res = safeApiCall { api.getMonthlyPrayerTimes(effectiveSlug, primaryYear, month) }
+
+        // If location was not found, force-refresh the live location catalog once and retry with canonical slug
+        if (res is ApiResult.Failure && LocationSlugResolver.isLocationNotFoundError(res.error)) {
+            val refreshedSlug = resolveCanonicalSlugForApi(effectiveSlug, forceRefreshLocations = true)
+            if (refreshedSlug != effectiveSlug) {
+                effectiveSlug = refreshedSlug
+                res = safeApiCall { api.getMonthlyPrayerTimes(effectiveSlug, primaryYear, month) }
+            }
+        }
 
         // If requested year isn't published on the API, transparently use canonical annual ACJU baseline
         if (res is ApiResult.Failure &&
@@ -242,26 +344,27 @@ class PrayerRepository(
             primaryYear != CANONICAL_API_YEAR
         ) {
             effectiveYear = CANONICAL_API_YEAR
-            res = safeApiCall { api.getMonthlyPrayerTimes(slug, CANONICAL_API_YEAR, month) }
+            res = safeApiCall { api.getMonthlyPrayerTimes(effectiveSlug, CANONICAL_API_YEAR, month) }
         }
 
         when (res) {
             is ApiResult.Success -> {
                 val payload = runCatching {
-                    SalahSlJsonParser.parseSchedulePayload(res.value, slug)
+                    SalahSlJsonParser.parseSchedulePayload(res.value, effectiveSlug)
                 }.getOrElse {
                     return@withContext ApiResult.Failure(
                         SalahSlApiError.UnexpectedError(200, "Failed to parse monthly schedule response."),
                     )
                 }
                 val validDays = scheduleValidator.filterValid(payload.days)
+                    .map { it.copy(slug = effectiveSlug) }
                 if (payload.days.isNotEmpty() && validDays.isEmpty()) {
                     return@withContext ApiResult.Failure(
                         SalahSlApiError.UnexpectedError(200, "Invalid prayer schedule payload."),
                     )
                 }
                 val validatedPayload = payload.copy(days = validDays)
-                val savedMeta = persistMonthPayload(slug, effectiveYear, month, validatedPayload, now, existingMeta?.sourcePdfUrl)
+                val savedMeta = persistMonthPayload(effectiveSlug, effectiveYear, month, validatedPayload, now, existingMeta?.sourcePdfUrl)
                 ApiResult.Success(
                     savedMeta.copy(
                         year = year,
@@ -276,7 +379,7 @@ class PrayerRepository(
                     res.error !is SalahSlApiError.RateLimitExceeded &&
                     res.error !is SalahSlApiError.DataNotAvailable
                 ) {
-                    syncTodaySingleDayFallback(slug, now)
+                    syncTodaySingleDayFallback(effectiveSlug, now)
                 }
                 res
             }
@@ -348,32 +451,49 @@ class PrayerRepository(
             )
         }
 
-        val existingMetaMap = (1..12).mapNotNull { m ->
-            dao.getMonthMetadataPerpetualOnce(slug, m)?.toDomain()?.let { m to it }
+        var effectiveSlug = resolveCanonicalSlugForApi(slug, forceRefreshLocations = false)
+        var existingMetaMap = (1..12).mapNotNull { m ->
+            dao.getMonthMetadataPerpetualOnce(effectiveSlug, m)?.toDomain()?.let { m to it }
         }.toMap()
 
         val allDays = mutableMapOf<String, DailyPrayerTimes>()
         var rangePdfUrl: String? = null
         var rateLimited = false
         var errorMessage: String? = null
+        var fatalRangeLocationError = false
 
-        var rangeRes = safeApiCall { api.getPrayerTimesRange(slug, "$syncYear-01-01", "$syncYear-12-31") }
+        var rangeRes = safeApiCall { api.getPrayerTimesRange(effectiveSlug, "$syncYear-01-01", "$syncYear-12-31") }
+
+        // If the server says the location wasn't found, refresh the live catalog once and retry with canonical slug
+        if (rangeRes is ApiResult.Failure && LocationSlugResolver.isLocationNotFoundError(rangeRes.error)) {
+            val refreshedSlug = resolveCanonicalSlugForApi(effectiveSlug, forceRefreshLocations = true)
+            if (refreshedSlug != effectiveSlug) {
+                effectiveSlug = refreshedSlug
+                existingMetaMap = (1..12).mapNotNull { m ->
+                    dao.getMonthMetadataPerpetualOnce(effectiveSlug, m)?.toDomain()?.let { m to it }
+                }.toMap()
+                rangeRes = safeApiCall { api.getPrayerTimesRange(effectiveSlug, "$syncYear-01-01", "$syncYear-12-31") }
+            }
+        }
+
         if (rangeRes is ApiResult.Failure &&
             rangeRes.error is SalahSlApiError.DataNotAvailable &&
             syncYear != CANONICAL_API_YEAR
         ) {
             syncYear = CANONICAL_API_YEAR
-            rangeRes = safeApiCall { api.getPrayerTimesRange(slug, "$syncYear-01-01", "$syncYear-12-31") }
+            rangeRes = safeApiCall { api.getPrayerTimesRange(effectiveSlug, "$syncYear-01-01", "$syncYear-12-31") }
         }
 
         when (val res = rangeRes) {
             is ApiResult.Success -> {
                 val parsed = runCatching {
-                    SalahSlJsonParser.parseSchedulePayload(res.value, slug)
+                    SalahSlJsonParser.parseSchedulePayload(res.value, effectiveSlug)
                 }.getOrNull()
                 if (parsed != null) {
                     rangePdfUrl = parsed.sourcePdfUrl
-                    scheduleValidator.filterValid(parsed.days).forEach { allDays[it.date] = it }
+                    scheduleValidator.filterValid(parsed.days)
+                        .map { it.copy(slug = effectiveSlug) }
+                        .forEach { allDays[it.date] = it }
                 }
             }
             is ApiResult.Failure -> {
@@ -388,9 +508,19 @@ class PrayerRepository(
                         errorMessage = res.error.message,
                     )
                 }
-                if (res.error is SalahSlApiError.DataNotAvailable) {
-                    errorMessage = res.error.message
+                if (res.error is SalahSlApiError.NetworkError) {
+                    return@withContext YearSyncResult(
+                        year = syncYear,
+                        totalDaysSaved = 0,
+                        completeMonths = existingMetaMap.values.count { it.isComplete },
+                        incompleteMonths = (1..12).filter { existingMetaMap[it]?.isComplete != true },
+                        usedMonthlyBackfill = false,
+                        rateLimited = false,
+                        errorMessage = res.error.message,
+                    )
                 }
+                errorMessage = res.error.message
+                fatalRangeLocationError = LocationSlugResolver.isExplicitLocationNotFoundMessage(res.error.message)
             }
         }
 
@@ -400,7 +530,7 @@ class PrayerRepository(
         }
 
         var report = yearValidator.validateYearPayload(
-            slug = slug,
+            slug = effectiveSlug,
             year = syncYear,
             days = allDays.values.toList(),
             sourcePdfUrl = rangePdfUrl,
@@ -411,25 +541,30 @@ class PrayerRepository(
             dao.upsertAllMonthMetadata(report.monthMetadata.map { MonthSyncMetadataEntity.fromDomain(it) })
         }
 
-        // Backfill incomplete months cleanly (respecting rate limits)
+        // Backfill incomplete months cleanly (also handles backends where range query is unavailable
+        // while individual monthly endpoints succeed)
         var usedBackfill = false
-        if (report.incompleteMonths.isNotEmpty() && errorMessage == null) {
+        if (report.incompleteMonths.isNotEmpty()) {
             usedBackfill = true
+            var backfillError: String? = null
             for (month in report.incompleteMonths) {
                 if (isRateLimited(nowMsProvider())) {
                     rateLimited = true
                     break
                 }
-                when (val monthRes = safeApiCall { api.getMonthlyPrayerTimes(slug, syncYear, month) }) {
+                when (val monthRes = safeApiCall { api.getMonthlyPrayerTimes(effectiveSlug, syncYear, month) }) {
                     is ApiResult.Success -> {
                         val payload = runCatching {
-                            SalahSlJsonParser.parseSchedulePayload(monthRes.value, slug)
+                            SalahSlJsonParser.parseSchedulePayload(monthRes.value, effectiveSlug)
                         }.getOrNull()
-                        val validMonthDays = payload?.days?.let { scheduleValidator.filterValid(it) }.orEmpty()
+                        val validMonthDays = payload?.days
+                            ?.let { scheduleValidator.filterValid(it) }
+                            ?.map { it.copy(slug = effectiveSlug) }
+                            .orEmpty()
                         if (payload != null && validMonthDays.isNotEmpty()) {
                             validMonthDays.forEach { allDays[it.date] = it }
                             persistMonthPayload(
-                                slug = slug,
+                                slug = effectiveSlug,
                                 year = syncYear,
                                 month = month,
                                 payload = payload.copy(days = validMonthDays),
@@ -441,28 +576,39 @@ class PrayerRepository(
                     is ApiResult.Failure -> {
                         if (monthRes.error is SalahSlApiError.RateLimitExceeded) {
                             rateLimited = true
-                            errorMessage = monthRes.error.message
+                            backfillError = monthRes.error.message
                             break
                         }
                         if (monthRes.error is SalahSlApiError.NetworkError) {
-                            errorMessage = monthRes.error.message
+                            backfillError = monthRes.error.message
                             break
                         }
+                        if (fatalRangeLocationError && LocationSlugResolver.isLocationNotFoundError(monthRes.error)) {
+                            backfillError = monthRes.error.message
+                            break
+                        }
+                        backfillError = backfillError ?: monthRes.error.message
                     }
                 }
             }
             // Re-validate final coverage after backfill
             val updatedMetaMap = (1..12).mapNotNull { m ->
-                dao.getMonthMetadataPerpetualOnce(slug, m)?.toDomain()?.let { m to it }
+                dao.getMonthMetadataPerpetualOnce(effectiveSlug, m)?.toDomain()?.let { m to it }
             }.toMap()
             report = yearValidator.validateYearPayload(
-                slug = slug,
+                slug = effectiveSlug,
                 year = syncYear,
                 days = allDays.values.toList(),
                 sourcePdfUrl = rangePdfUrl,
                 syncedAtMs = nowMsProvider(),
                 existingMetadataByMonth = updatedMetaMap,
             )
+            errorMessage = when {
+                report.incompleteMonths.isEmpty() -> null
+                backfillError != null -> backfillError
+                allDays.isNotEmpty() -> null
+                else -> errorMessage
+            }
         }
 
         YearSyncResult(
@@ -531,6 +677,7 @@ class PrayerRepository(
         fallbackPdfUrl: String?,
     ): MonthSyncMetadata {
         val filtered = scheduleValidator.filterValid(payload.days)
+            .map { it.copy(slug = slug) }
             .filter { it.year == year && it.month == month }
             .distinctBy { it.date }
         if (filtered.isNotEmpty()) {

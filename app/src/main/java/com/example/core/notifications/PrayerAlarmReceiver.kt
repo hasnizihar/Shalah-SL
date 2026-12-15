@@ -74,8 +74,9 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+            val athanSoundUri = PrayerNotificationScheduler.resolveAthanSoundUri(context)
             val channelId = PrayerNotificationScheduler.channelForSound(soundStyle)
-            val notification = NotificationCompat.Builder(context, channelId)
+            val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_notification_salahsl)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -88,7 +89,13 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 )
                 .setAutoCancel(true)
                 .setContentIntent(contentPi)
-                .build()
+
+            when (soundStyle) {
+                NotificationSoundStyle.ATHAN -> builder.setSound(athanSoundUri)
+                NotificationSoundStyle.SILENT -> builder.setSilent(true)
+                NotificationSoundStyle.DEFAULT -> Unit
+            }
+            val notification = builder.build()
 
             runCatching {
                 NotificationManagerCompat.from(context).notify(notificationId, notification)

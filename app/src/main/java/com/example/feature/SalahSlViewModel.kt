@@ -591,10 +591,12 @@ class SalahSlViewModel(
     fun selectLocation(location: AcjuLocation) {
         viewModelScope.launch {
             _gpsFailure.value = null
+            _lastYearSyncResult.value = null
+            val resolved = repository.resolveLocationForSelection(location)
             prefsStore.setSelectedLocation(
-                slug = location.slug,
-                locationName = location.name,
-                district = location.districts.firstOrNull(),
+                slug = resolved.slug,
+                locationName = resolved.name,
+                district = resolved.districts.firstOrNull(),
                 dsDivision = null,
                 isGpsResolved = false,
             )
@@ -603,7 +605,7 @@ class SalahSlViewModel(
             onWidgetRefresh()
             // Also refresh currently viewed monthly table if different month
             val (y, m) = _monthlyYearMonth.value
-            syncMonthlyTable(location.slug, y, m, force = false)
+            syncMonthlyTable(resolved.slug, y, m, force = false)
         }
     }
 
@@ -751,7 +753,8 @@ class SalahSlViewModel(
         viewModelScope.launch {
             _isSyncingFullYear.value = true
             _lastYearSyncResult.value = null
-            val result = repository.syncFullYear(userPrefs.value.slug, year)
+            val activeSlug = prefsStore.getUserPrefsOnce().slug
+            val result = repository.syncFullYear(activeSlug, year)
             _lastYearSyncResult.value = result
             val count = notificationScheduler.rescheduleRollingNotifications()
             _scheduledAlarmsCount.value = count

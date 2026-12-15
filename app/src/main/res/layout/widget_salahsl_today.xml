@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -127,31 +128,41 @@
             android:id="@+id/slot_fajr_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_bg_slot_default"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:paddingVertical="5dp">
 
             <TextView
                 android:id="@+id/slot_fajr_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:text="Fajr"
                 android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/slot_fajr_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:targetApi="o" />
         </LinearLayout>
 
         <!-- Dhuhr -->
@@ -159,31 +170,41 @@
             android:id="@+id/slot_dhuhr_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_bg_slot_default"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:paddingVertical="5dp">
 
             <TextView
                 android:id="@+id/slot_dhuhr_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:text="Dhuhr"
                 android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/slot_dhuhr_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:targetApi="o" />
         </LinearLayout>
 
         <!-- Asr -->
@@ -191,31 +212,41 @@
             android:id="@+id/slot_asr_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_bg_slot_default"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:paddingVertical="5dp">
 
             <TextView
                 android:id="@+id/slot_asr_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:text="Asr"
                 android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/slot_asr_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:targetApi="o" />
         </LinearLayout>
 
         <!-- Maghrib -->
@@ -223,31 +254,41 @@
             android:id="@+id/slot_maghrib_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_bg_slot_default"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:paddingVertical="5dp">
 
             <TextView
                 android:id="@+id/slot_maghrib_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:text="Maghrib"
                 android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/slot_maghrib_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:targetApi="o" />
         </LinearLayout>
 
         <!-- Isha -->
@@ -259,26 +300,36 @@
             android:background="@drawable/widget_bg_slot_default"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:paddingVertical="5dp">
 
             <TextView
                 android:id="@+id/slot_isha_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:text="Isha"
                 android:textColor="#FF93A19B"
                 android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/slot_isha_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:targetApi="o" />
         </LinearLayout>
     </LinearLayout>
 
