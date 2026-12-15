@@ -1,19 +1,14 @@
 {
-  "latestVersionName": "1.1.0",
-  "latestVersionCode": 2,
-  "releaseDate": "2026-12-08",
+  "latestVersionName": "1.1.1",
+  "latestVersionCode": 3,
+  "releaseDate": "2026-12-15",
   "releaseNotes": [
-    "Remote version manifest: Checks version.json on GitHub once every 24 hours on launch without affecting prayer-time responsiveness or offline viewing.",
-    "System update notifications: Posts a clean alert on a dedicated App Updates channel when a newer release is available, opening directly into the update sheet.",
-    "Settings \u2192 App Updates: Shows your installed version, latest release badge, last-checked time, and a one-tap Check for updates action.",
-    "Dual cryptographic verification: Every downloaded APK is verified against both the manifest SHA-256 checksum and the installed app's signing certificate (plus matching package ID and monotonic version code) before launching Android's package installer.",
-    "Graceful error handling: Handles offline checks, interrupted downloads, insufficient free storage, cancelled installations, and invalid APKs safely\u2014automatically deleting any rejected download.",
-    "Sunrise excluded from next prayer: Sunrise stays visible in the daily timetable (Fajr ends), while the hero countdown and widget strictly track the 5 obligatory prayers (Fajr, Dhuhr, Asr, Maghrib, Isha).",
-    "Active prayer window (Now) indicator: Today's timetable clearly distinguishes passed prayers, the active prayer window (Now), Sunrise (Fajr ends), and the upcoming obligatory prayer (Next).",
-    "On-demand GPS permission: SalahSL no longer prompts for location permission automatically on first launch\u2014GPS is requested only when you tap the location target button."
+    "Athan Notification Sound Style: Replaced Short Chime with Athan in Settings \u2192 Notifications (Default | Athan | Silent), backed by a dedicated Android notification channel playing the bundled Athan recording (testable via Send Test Alert).",
+    "Offline 12-Month Sync for Manually Selected Locations: Fixed the \"prayer time location was not found\" error when downloading full-year offline schedules after picking a Sri Lankan region manually. Legacy fallback slugs are now automatically reconciled with live ACJU zone slugs a\u2026",
+    "Home Screen Widget am / pm Formatting: Replaced compact a / p suffixes in the 5-prayer widget strip with clear am / pm labels (for example, 5:02 am and 12:08 pm in 12-hour mode), paired with condensed auto-sizing typography so every prayer pill stays legible on a single line."
   ],
-  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.1.0/SalahSL-v1.1.0.apk",
-  "apkSha256": "3f3a4fe57446858a94b68b727b1c470aab77a4c12c5c6a8db69595e3ac9a0ea4",
+  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.1.1/SalahSL-v1.1.1.apk",
+  "apkSha256": "2fc02ce07c0d95655073c8c575d7676a940263b2047bcbf7ea3601c91f3d3db2",
   "minSupportedVersionCode": 1,
   "mandatory": false
 }
