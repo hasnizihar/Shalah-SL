@@ -109,7 +109,7 @@ class UpdateHardeningTest {
     }
 
     @Test
-    fun `manifest parser accepts live baseline version json unchanged`() {
+    fun `manifest parser accepts live repository version json`() {
         val repoManifest = File("../version.json").takeIf { it.exists() }
             ?: File("version.json").takeIf { it.exists() }
         assertNotNull("Expected repository version.json to exist", repoManifest)
@@ -118,8 +118,13 @@ class UpdateHardeningTest {
             requireChecksum = false,
             restrictToApprovedRepoUrl = true,
         ).getOrThrow()
-        assertEquals("1.0.0", parsed.latestVersionName)
-        assertEquals(1, parsed.latestVersionCode)
+        assertTrue(parsed.latestVersionName.isNotBlank())
+        assertTrue(parsed.latestVersionCode >= 1)
+        assertTrue(parsed.minSupportedVersionCode in 1..parsed.latestVersionCode)
+        assertTrue(UpdatePolicyEvaluator.isValidApprovedReleaseApkUrl(parsed.apkUrl))
+        if (parsed.latestVersionCode > 1) {
+            assertTrue(parsed.apkSha256.matches(Regex("^[0-9a-f]{64}$")))
+        }
     }
 
     @Test
