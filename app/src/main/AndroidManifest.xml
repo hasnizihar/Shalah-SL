@@ -37,6 +37,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".core.update.AppUpdateInstallReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".core.notifications.PrayerRescheduleReceiver"
             android:exported="true">
             <intent-filter>

@@ -74,6 +74,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.common.ShareCardGenerator
 import com.example.core.designsystem.SalahSlTheme
+import com.example.core.update.AppUpdateInstallEvent
+import com.example.core.update.AppUpdateInstallEventBus
 import com.example.core.update.AppUpdateNotifier
 import com.example.feature.SalahSlViewModel
 import com.example.feature.location.LocationPickerSheet
@@ -222,7 +224,21 @@ private fun SalahSlAppShell(
         }
     }
 
-    // Launch Android's system package installer once a downloaded APK passes dual verification
+    // Surface PackageInstaller session failure events cleanly inside the update sheet
+    LaunchedEffect(Unit) {
+        AppUpdateInstallEventBus.events.collect { event ->
+            when (event) {
+                is AppUpdateInstallEvent.Failed -> viewModel.onInstallLaunchFailed(event.message)
+                AppUpdateInstallEvent.Cancelled,
+                AppUpdateInstallEvent.Succeeded,
+                -> Unit
+            }
+        }
+    }
+
+    // Install verified APK via Android's PackageInstaller Session API (prevents third-party apps
+    // like SHAREit from hijacking generic ACTION_VIEW intents), falling back to a system-pinned
+    // ACTION_INSTALL_PACKAGE intent if needed.
     LaunchedEffect(pendingInstallApkPath) {
         val path = pendingInstallApkPath ?: return@LaunchedEffect
         viewModel.consumePendingInstallApkPath()
@@ -231,11 +247,17 @@ private fun SalahSlAppShell(
             viewModel.onInstallLaunchFailed("Verified APK file is no longer available. Please retry download.")
             return@LaunchedEffect
         }
-        val launched = runCatching {
-            context.startActivity(container.appUpdateManager.buildInstallIntent(apkFile))
-        }.isSuccess
-        if (!launched) {
-            viewModel.onInstallLaunchFailed("Could not open Android package installer on this device.")
+        val sessionResult = container.appUpdateManager.installApkViaPackageInstaller(apkFile)
+        if (sessionResult.isFailure) {
+            val fallbackLaunched = runCatching {
+                context.startActivity(container.appUpdateManager.buildInstallIntent(apkFile))
+            }.isSuccess
+            if (!fallbackLaunched) {
+                viewModel.onInstallLaunchFailed(
+                    sessionResult.exceptionOrNull()?.message
+                        ?: "Could not open Android package installer on this device.",
+                )
+            }
         }
     }
 

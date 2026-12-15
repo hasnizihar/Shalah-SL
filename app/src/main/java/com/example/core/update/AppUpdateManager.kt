@@ -1,7 +1,11 @@
 package com.example.core.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.StatFs
@@ -311,6 +315,91 @@ class AppUpdateManager(
         }
     }
 
+    /**
+     * Installs a verified update APK using Android's official [PackageInstaller] Session API.
+     *
+     * Streaming the APK into a system [PackageInstaller.Session] invokes Android's genuine system
+     * package installer directly, completely preventing third-party apps (such as SHAREit or file
+     * browsers registered for generic `ACTION_VIEW` intents) from hijacking the APK file.
+     */
+    suspend fun installApkViaPackageInstaller(apkFile: File): Result<Unit> = withContext(Dispatchers.IO) {
+        val dir = updatesDirectory()
+        if (!UpdatePolicyEvaluator.isSafeFileInsideDirectory(dir, apkFile)) {
+            return@withContext Result.failure(
+                SecurityException("Refusing to install APK outside the app updates cache directory."),
+            )
+        }
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            return@withContext Result.failure(
+                IOException("Verified APK file is missing or empty. Please retry download."),
+            )
+        }
+
+        val packageInstaller = context.packageManager.packageInstaller
+        // Abandon any stale uncommitted sessions created by previous interrupted attempts.
+        runCatching {
+            packageInstaller.mySessions.forEach { info ->
+                runCatching { packageInstaller.abandonSession(info.sessionId) }
+            }
+        }
+
+        var sessionId = -1
+        var session: PackageInstaller.Session? = null
+        try {
+            val params = PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+            ).apply {
+                setAppPackageName(context.packageName)
+                setSize(apkFile.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                }
+            }
+            sessionId = packageInstaller.createSession(params)
+            session = packageInstaller.openSession(sessionId)
+
+            apkFile.inputStream().use { input ->
+                session.openWrite("salahsl_update.apk", 0L, apkFile.length()).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) output.write(buffer, 0, read)
+                    }
+                    session.fsync(output)
+                }
+            }
+
+            val callbackIntent = Intent(context, AppUpdateInstallReceiver::class.java).apply {
+                action = AppUpdateInstallReceiver.ACTION_INSTALL_STATUS
+                setPackage(context.packageName)
+            }
+            val mutabilityFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE
+            } else {
+                0
+            }
+            val statusPendingIntent = PendingIntent.getBroadcast(
+                context,
+                INSTALL_SESSION_REQUEST_CODE,
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag,
+            )
+
+            session.commit(statusPendingIntent.intentSender)
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            if (sessionId >= 0) runCatching { packageInstaller.abandonSession(sessionId) }
+            throw ce
+        } catch (e: Exception) {
+            if (sessionId >= 0) runCatching { packageInstaller.abandonSession(sessionId) }
+            Result.failure(e)
+        } finally {
+            runCatching { session?.close() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
     fun buildInstallIntent(apkFile: File): Intent {
         val dir = updatesDirectory()
         require(UpdatePolicyEvaluator.isSafeFileInsideDirectory(dir, apkFile)) {
@@ -321,11 +410,53 @@ class AppUpdateManager(
             "${context.packageName}.fileprovider",
             apkFile,
         )
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
+        val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            setDataAndType(uri, APK_MIME_TYPE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_RETURN_RESULT, false)
+        }
+        val systemPackage = resolveSystemInstallerPackage(installIntent)
+        if (systemPackage != null) {
+            installIntent.setPackage(systemPackage)
+            return installIntent
+        }
+
+        // Last-resort ACTION_VIEW fallback, still pinned to a system installer if available
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, APK_MIME_TYPE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        resolveSystemInstallerPackage(viewIntent)?.let { viewIntent.setPackage(it) }
+        return viewIntent
+    }
+
+    private fun resolveSystemInstallerPackage(intent: Intent): String? {
+        return runCatching {
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentActivities(
+                    intent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }
+            val systemCandidates = resolved
+                .mapNotNull { info ->
+                    val appInfo = info.activityInfo?.applicationInfo ?: return@mapNotNull null
+                    val pkg = info.activityInfo.packageName ?: return@mapNotNull null
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                        (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                    if (isSystem) pkg else null
+                }
+            selectPreferredSystemInstallerPackage(systemCandidates)
+        }.getOrNull()
     }
 
     fun buildUnknownSourcesIntent(): Intent {
@@ -352,7 +483,28 @@ class AppUpdateManager(
 
     companion object {
         private const val UPDATES_SUBDIR = "updates"
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+        private const val INSTALL_SESSION_REQUEST_CODE = 909_401
         private const val STORAGE_HEADROOM_BYTES = 25L * 1024L * 1024L
         private const val DEFAULT_MIN_FREE_BYTES = 40L * 1024L * 1024L
+
+        private val KNOWN_SYSTEM_INSTALLER_PACKAGES = listOf(
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.miui.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.oplus.appdetail",
+            "com.coloros.appdetail",
+            "com.vivo.appinstaller",
+        )
+
+        fun selectPreferredSystemInstallerPackage(systemPackages: List<String>): String? {
+            if (systemPackages.isEmpty()) return null
+            for (preferred in KNOWN_SYSTEM_INSTALLER_PACKAGES) {
+                systemPackages.firstOrNull { it.equals(preferred, ignoreCase = true) }?.let { return it }
+            }
+            return systemPackages.firstOrNull { it.contains("packageinstaller", ignoreCase = true) }
+                ?: systemPackages.firstOrNull()
+        }
     }
 }

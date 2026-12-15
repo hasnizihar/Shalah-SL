@@ -4,6 +4,11 @@ All notable changes to **SalahSL** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-15
+
+### Fixed
+- **In-App Update Installer Hijack Fix:** Switched in-app APK installation from generic `ACTION_VIEW` intents to Android's native `PackageInstaller` Session API (with a system-installer-pinned `ACTION_INSTALL_PACKAGE` fallback). Prevents third-party apps such as SHAREit or file managers from intercepting verified update APKs and opening corrupted temporary files instead of Android's system update dialog.
+
 ## [1.1.1] - 2026-12-14
 
 ### Changed

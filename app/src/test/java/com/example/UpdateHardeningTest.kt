@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.core.update.ApkSizeLimitException
+import com.example.core.update.AppUpdateInstallReceiver
+import com.example.core.update.AppUpdateManager
 import com.example.core.update.InterruptedDownloadException
 import com.example.core.update.UpdateCheckCoordinator
 import com.example.core.update.UpdateHttpExecutor
@@ -630,6 +632,35 @@ class UpdateHardeningTest {
         assertTrue(coordinator.runCheck(manual = true, uiState = uiState))
         assertEquals(AppUpdateStatus.UpToDate, uiState.value.status)
         assertFalse(uiState.value.showUpdateSheet)
+    }
+
+    @Test
+    fun `system installer selector prioritizes genuine Android package installers and ignores empty lists`() {
+        assertNull(AppUpdateManager.selectPreferredSystemInstallerPackage(emptyList()))
+        assertEquals(
+            "com.google.android.packageinstaller",
+            AppUpdateManager.selectPreferredSystemInstallerPackage(
+                listOf("com.vendor.files", "com.google.android.packageinstaller"),
+            ),
+        )
+        assertEquals(
+            "com.miui.packageinstaller",
+            AppUpdateManager.selectPreferredSystemInstallerPackage(
+                listOf("com.miui.securitycenter", "com.miui.packageinstaller"),
+            ),
+        )
+        assertEquals(
+            "com.custom.packageinstaller",
+            AppUpdateManager.selectPreferredSystemInstallerPackage(
+                listOf("com.custom.browser", "com.custom.packageinstaller"),
+            ),
+        )
+        assertTrue(
+            AppUpdateInstallReceiver.mapFailureStatusMessage(6, null).contains("storage", ignoreCase = true),
+        )
+        assertTrue(
+            AppUpdateInstallReceiver.mapFailureStatusMessage(5, null).contains("signature", ignoreCase = true),
+        )
     }
 
     // --- Helpers ---
