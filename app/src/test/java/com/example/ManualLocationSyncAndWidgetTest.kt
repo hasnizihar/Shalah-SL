@@ -7,11 +7,14 @@ import com.example.data.remote.dto.SalahSlApiError
 import com.example.domain.model.AcjuLocation
 import com.example.domain.model.DailyPrayerTimes
 import com.example.domain.model.NotificationSoundStyle
+import com.example.domain.model.PrayerLogEntry
+import com.example.domain.model.PrayerLogStatus
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.TimeFormat
 import com.example.domain.model.UserPrefs
 import com.example.domain.usecase.LocationSlugResolver
 import com.example.feature.widget.SalahSlWidgetSnapshotBuilder
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -179,7 +182,22 @@ class ManualLocationSyncAndWidgetTest {
     }
 
     @Test
-    fun `notification sound styles replace short chime with athan and migrate legacy chime to default`() {
+    fun `widget post-Isha caption never claims Alhamdulillah complete unless all five prayers are prayed`() {
+        val postIshaNow = ZonedDateTime.of(2026, 12, 14, 20, 30, 0, 0, colomboZone)
+        val engine = ColomboTimeEngine(Clock.fixed(postIshaNow.toInstant(), colomboZone))
+        val builder = SalahSlWidgetSnapshotBuilder(engine, PrayerFormatter(engine))
+        val prefs = UserPrefs(slug = "batticaloa-ampara", locationName = "Batticaloa & Ampara")
+
+        val unloggedSnap = builder.build(prefs, sampleDay, null, postIshaNow, isTodayAllPrayed = false)
+        assertEquals("ISHA · CHECK MUHASABAH", unloggedSnap.heroCaption)
+
+        val allPrayedSnap = builder.build(prefs, sampleDay, null, postIshaNow, isTodayAllPrayed = true)
+        assertEquals("ALHAMDULILLAH · COMPLETE", allPrayedSnap.heroCaption)
+        assertEquals("All 5 Prayed", allPrayedSnap.heroPrayerName)
+    }
+
+    @Test
+    fun `notification sound styles replace short chime with adhan and migrate legacy chime to default`() {
         assertEquals(
             listOf(
                 NotificationSoundStyle.DEFAULT,
@@ -188,7 +206,8 @@ class ManualLocationSyncAndWidgetTest {
             ),
             NotificationSoundStyle.entries,
         )
-        assertEquals("Athan", NotificationSoundStyle.ATHAN.label)
+        assertEquals("Default Tone", NotificationSoundStyle.DEFAULT.label)
+        assertEquals("Adhan", NotificationSoundStyle.ATHAN.label)
         assertEquals(NotificationSoundStyle.ATHAN, NotificationSoundStyle.fromWire("athan"))
         assertEquals(NotificationSoundStyle.SILENT, NotificationSoundStyle.fromWire("silent"))
         assertEquals(NotificationSoundStyle.DEFAULT, NotificationSoundStyle.fromWire("default"))
@@ -213,5 +232,52 @@ class ManualLocationSyncAndWidgetTest {
             PrayerNotificationScheduler.channelForSound(NotificationSoundStyle.SILENT),
         )
         assertNotNull(PrayerNotificationScheduler.LEGACY_CHANNEL_PRAYER_CHIME)
+    }
+
+    @Test
+    fun `widget snapshot includes active streak, monthly streak count, and monthly progress`() {
+        val now = ZonedDateTime.of(2026, 12, 14, 14, 0, 0, 0, colomboZone)
+        val engine = ColomboTimeEngine(Clock.fixed(now.toInstant(), colomboZone))
+        val builder = SalahSlWidgetSnapshotBuilder(engine, PrayerFormatter(engine))
+        val prefs = UserPrefs(slug = "batticaloa-ampara", locationName = "Batticaloa & Ampara")
+
+        val logs = buildList {
+            // 2 days earlier streak (Dec 10-11), Dec 12 unlogged, then Dec 13-14 completed (2d active)
+            listOf(10, 11, 13).forEach { day ->
+                val d = LocalDate.of(2026, 12, day).toString()
+                PrayerSlot.obligatoryEntries.forEach { slot ->
+                    add(PrayerLogEntry(d, slot, PrayerLogStatus.ON_TIME))
+                }
+            }
+            // Dec 14 (14:00 -> Fajr & Dhuhr eligible so far)
+            add(PrayerLogEntry("2026-12-14", PrayerSlot.FAJR, PrayerLogStatus.ON_TIME))
+            add(PrayerLogEntry("2026-12-14", PrayerSlot.DHUHR, PrayerLogStatus.LATE))
+        }
+
+        val snapshot = builder.build(
+            prefs = prefs,
+            todaySchedule = sampleDay,
+            tomorrowSchedule = null,
+            now = now,
+            allPrayerLogs = logs,
+            trackingStartDate = LocalDate.of(2026, 12, 10),
+        )
+
+        assertEquals("14 Dec 2026", snapshot.dateLabel)
+        assertEquals(1, snapshot.currentStreakDays)
+        assertEquals(1, snapshot.monthlyCurrentStreakDays)
+        assertEquals(2, snapshot.monthlyBestStreakDays)
+        assertEquals(3, snapshot.monthlyCompletedDays)
+        assertEquals(17, snapshot.monthlyPrayedCount)
+        assertEquals(22, snapshot.monthlyEligibleCount)
+        assertEquals(77, snapshot.monthlyCompletionPercent)
+        assertEquals("Streak 1d · Dec 1d", snapshot.streakSummaryLabel)
+        assertEquals("17/22 · 77%", snapshot.monthlyProgressLabel)
+        assertEquals("1 day", snapshot.streakCardValue)
+        assertEquals("Best 2d · 3/14d", snapshot.monthStreakSub)
+        assertEquals("DEC STREAK", snapshot.monthStreakCaption)
+        assertEquals("1 day", snapshot.monthStreakValue)
+        assertTrue(snapshot.monthlyBreakdownLabel.contains("16 On Time"))
+        assertTrue(snapshot.monthlyBreakdownLabel.contains("1 Qaza"))
     }
 }

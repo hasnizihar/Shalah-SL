@@ -50,35 +50,47 @@ class PrayerNotificationScheduler(
 
         val defaultChannel = NotificationChannel(
             CHANNEL_PRAYER_ADHAN,
-            "Prayer Time Alerts",
+            context.getString(R.string.notif_channel_default_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Alerts at official ACJU Sri Lanka prayer times"
+            description = context.getString(R.string.notif_channel_default_desc)
             setSound(defaultSoundUri, audioAttrs)
             enableVibration(true)
         }
 
         val silentChannel = NotificationChannel(
             CHANNEL_PRAYER_SILENT,
-            "Silent Prayer Reminders",
+            context.getString(R.string.notif_channel_silent_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Quiet visual prayer notifications without sound"
+            description = context.getString(R.string.notif_channel_silent_desc)
             setSound(null, null)
             enableVibration(false)
         }
 
         val athanChannel = NotificationChannel(
             CHANNEL_PRAYER_ATHAN,
-            "Prayer Athan Alerts",
+            context.getString(R.string.notif_channel_adhan_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Bundled Athan call to prayer alerts"
+            description = context.getString(R.string.notif_channel_adhan_desc)
             setSound(athanSoundUri, audioAttrs)
             enableVibration(true)
         }
 
-        nm.createNotificationChannels(listOf(defaultChannel, athanChannel, silentChannel))
+        val trackerReminderChannel = NotificationChannel(
+            CHANNEL_TRACKER_REMINDER,
+            context.getString(R.string.notif_channel_muhasabah_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = context.getString(R.string.notif_channel_muhasabah_desc)
+            setSound(defaultSoundUri, audioAttrs)
+            enableVibration(true)
+        }
+
+        nm.createNotificationChannels(
+            listOf(defaultChannel, athanChannel, silentChannel, trackerReminderChannel),
+        )
     }
 
     fun canScheduleExactAlarms(): Boolean {
@@ -101,8 +113,8 @@ class PrayerNotificationScheduler(
     }
 
     /**
-     * Idempotently cancels all previously tracked SalahSL alarms and reschedules the rolling 10-day queue
-     * from Room cached timetables.
+     * Idempotently cancels all previously tracked SalahSL prayer alerts and post-Isha reminders,
+     * then reschedules each active feature independently from Room cached timetables.
      */
     suspend fun rescheduleRollingNotifications(): Int {
         ensureChannelsCreated()
@@ -110,7 +122,7 @@ class PrayerNotificationScheduler(
         scheduleNextMidnightRollover()
 
         val prefs = prefsStore.getUserPrefsOnce()
-        if (!prefs.notificationPrefs.masterEnabled) return 0
+        if (!prefs.notificationPrefs.hasAnyAlarmFeatureEnabled) return 0
 
         val now = timeEngine.getSriLankaNow()
         val schedules = repository.getRollingSchedules(
@@ -119,53 +131,86 @@ class PrayerNotificationScheduler(
             daysCount = PrayerNotificationPlanner.DEFAULT_WINDOW_DAYS,
         )
 
-        val planned = planner.planRollingAlarms(
-            slug = prefs.slug,
-            locationName = prefs.locationName,
-            schedules = schedules,
-            prefs = prefs.notificationPrefs,
-            timeFormat = prefs.timeFormat,
-            now = now,
-        )
-
         val canExact = canScheduleExactAlarms()
-        val scheduledCodes = mutableSetOf<Int>()
+        val scheduledAlarmCodes = mutableSetOf<Int>()
 
-        for (alarm in planned) {
-            val pi = buildAlarmPendingIntent(alarm)
-            try {
-                if (canExact) {
-                    alarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        alarm.triggerAtEpochMillis,
-                        pi,
-                    )
-                } else {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        alarm.triggerAtEpochMillis,
-                        pi,
-                    )
-                }
-                scheduledCodes.add(alarm.requestCode)
-            } catch (_: SecurityException) {
-                // Graceful fallback if exact alarm permission was revoked mid-call
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    alarm.triggerAtEpochMillis,
-                    pi,
+        if (prefs.notificationPrefs.masterEnabled) {
+            val planned = planner.planRollingAlarms(
+                slug = prefs.slug,
+                locationName = prefs.locationName,
+                schedules = schedules,
+                prefs = prefs.notificationPrefs,
+                timeFormat = prefs.timeFormat,
+                now = now,
+            )
+            for (alarm in planned) {
+                scheduleWakeupAlarm(
+                    triggerAtEpochMillis = alarm.triggerAtEpochMillis,
+                    pendingIntent = buildAlarmPendingIntent(alarm),
+                    canExact = canExact,
                 )
-                scheduledCodes.add(alarm.requestCode)
+                scheduledAlarmCodes.add(alarm.requestCode)
             }
         }
+        prefsStore.setScheduledAlarmCodes(scheduledAlarmCodes)
 
-        prefsStore.setScheduledAlarmCodes(scheduledCodes)
-        return scheduledCodes.size
+        val scheduledReminderCodes = mutableSetOf<Int>()
+        if (prefs.notificationPrefs.postIshaReminderEnabled) {
+            val plannedReminders = planner.planPostIshaReminders(
+                slug = prefs.slug,
+                locationName = prefs.locationName,
+                schedules = schedules,
+                prefs = prefs.notificationPrefs,
+                timeFormat = prefs.timeFormat,
+                now = now,
+            )
+            for (reminder in plannedReminders) {
+                scheduleWakeupAlarm(
+                    triggerAtEpochMillis = reminder.triggerAtEpochMillis,
+                    pendingIntent = buildReminderPendingIntent(reminder),
+                    canExact = canExact,
+                )
+                scheduledReminderCodes.add(reminder.requestCode)
+            }
+        }
+        prefsStore.setScheduledReminderCodes(scheduledReminderCodes)
+
+        return scheduledAlarmCodes.size + scheduledReminderCodes.size
+    }
+
+    private fun scheduleWakeupAlarm(
+        triggerAtEpochMillis: Long,
+        pendingIntent: PendingIntent,
+        canExact: Boolean,
+    ) {
+        try {
+            if (canExact) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtEpochMillis,
+                    pendingIntent,
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtEpochMillis,
+                    pendingIntent,
+                )
+            }
+        } catch (_: SecurityException) {
+            // Graceful fallback if exact alarm permission was revoked mid-call
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtEpochMillis,
+                pendingIntent,
+            )
+        }
     }
 
     suspend fun cancelAllTrackedAlarms() {
-        val existingCodes = prefsStore.getScheduledAlarmCodes()
-        for (code in existingCodes) {
+        val alarmCodes = prefsStore.getScheduledAlarmCodes()
+        val reminderCodes = prefsStore.getScheduledReminderCodes()
+        for (code in (alarmCodes + reminderCodes)) {
             val intent = Intent(context, PrayerAlarmReceiver::class.java)
             val pi = PendingIntent.getBroadcast(
                 context,
@@ -179,6 +224,7 @@ class PrayerNotificationScheduler(
             }
         }
         prefsStore.setScheduledAlarmCodes(emptySet())
+        prefsStore.setScheduledReminderCodes(emptySet())
     }
 
     /**
@@ -233,11 +279,15 @@ class PrayerNotificationScheduler(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val leadLabel = if (preAlertMinutes > 0) "$preAlertMinutes min pre-alert" else "At prayer time"
+        val leadLabel = if (preAlertMinutes > 0) {
+            context.getString(R.string.notif_timing_pre_alert, preAlertMinutes)
+        } else {
+            context.getString(R.string.notif_timing_at_prayer_time)
+        }
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification_salahsl)
             .setContentTitle("SalahSL Test Alert · $locationName")
-            .setContentText("Prayer alerts active ($leadLabel · ${soundStyle.label}).")
+            .setContentText("Adhan & prayer alerts active ($leadLabel · ${soundStyle.label}).")
             .setPriority(
                 if (soundStyle == NotificationSoundStyle.SILENT) {
                     NotificationCompat.PRIORITY_LOW
@@ -265,9 +315,11 @@ class PrayerNotificationScheduler(
 
     private fun buildAlarmPendingIntent(alarm: ScheduledPrayerAlarm): PendingIntent {
         val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_IS_LOG_REMINDER, false)
             putExtra(EXTRA_PRAYER_KEY, alarm.slot.key)
             putExtra(EXTRA_PRAYER_LABEL, alarm.slot.label)
             putExtra(EXTRA_PRAYER_TIME, alarm.formattedPrayerTime)
+            putExtra(EXTRA_LOCATION_SLUG, alarm.slug)
             putExtra(EXTRA_LOCATION_NAME, alarm.locationName)
             putExtra(EXTRA_PRE_ALERT_MIN, alarm.preAlertMinutes)
             putExtra(EXTRA_SOUND_STYLE, alarm.soundStyle.wireValue)
@@ -281,16 +333,41 @@ class PrayerNotificationScheduler(
         )
     }
 
+    private fun buildReminderPendingIntent(reminder: ScheduledPostIshaReminder): PendingIntent {
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_IS_LOG_REMINDER, true)
+            putExtra(EXTRA_REMINDER_TARGET_DATE, reminder.targetDate)
+            putExtra(EXTRA_REMINDER_DELAY_MIN, reminder.delayMinutes)
+            putExtra(EXTRA_LOCATION_SLUG, reminder.slug)
+            putExtra(EXTRA_LOCATION_NAME, reminder.locationName)
+            putExtra(EXTRA_NOTIFICATION_ID, reminder.requestCode)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            reminder.requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     companion object {
         const val CHANNEL_PRAYER_ADHAN = "salahsl_prayer_adhan"
         const val CHANNEL_PRAYER_ATHAN = "salahsl_prayer_athan_v1"
         const val LEGACY_CHANNEL_PRAYER_CHIME = "salahsl_prayer_chime"
         const val CHANNEL_PRAYER_SILENT = "salahsl_prayer_silent"
+        const val CHANNEL_TRACKER_REMINDER = "salahsl_tracker_reminder"
         const val ATHAN_RAW_RES_NAME = "athan_sound"
+
+        const val EXTRA_IS_LOG_REMINDER = "extra_is_log_reminder"
+        const val EXTRA_REMINDER_TARGET_DATE = "extra_reminder_target_date"
+        const val EXTRA_REMINDER_DELAY_MIN = "extra_reminder_delay_min"
+        const val EXTRA_OPEN_TRACKER_TAB = "extra_open_tracker_tab"
+        const val EXTRA_TRACKER_TARGET_DATE = "extra_tracker_target_date"
 
         const val EXTRA_PRAYER_KEY = "extra_prayer_key"
         const val EXTRA_PRAYER_LABEL = "extra_prayer_label"
         const val EXTRA_PRAYER_TIME = "extra_prayer_time"
+        const val EXTRA_LOCATION_SLUG = "extra_location_slug"
         const val EXTRA_LOCATION_NAME = "extra_location_name"
         const val EXTRA_PRE_ALERT_MIN = "extra_pre_alert_min"
         const val EXTRA_SOUND_STYLE = "extra_sound_style"

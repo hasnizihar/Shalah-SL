@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +85,7 @@ fun LocationPickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -96,10 +99,13 @@ fun LocationPickerSheet(
                     text = stringResource(R.string.location_picker_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.foreground,
+                    modifier = Modifier.weight(1f),
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("close_location_picker_button"),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("close_location_picker_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
@@ -174,7 +180,10 @@ fun LocationPickerSheet(
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear search",
@@ -197,8 +206,12 @@ fun LocationPickerSheet(
             )
 
             // Searchable 13-region list with dynamic container-based max height
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val dynamicMaxListHeight = (maxHeight * 0.55f).coerceIn(220.dp, 460.dp)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) {
+                val dynamicMaxListHeight = (maxHeight * 0.65f).coerceIn(140.dp, 460.dp)
                 if (filtered.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -220,68 +233,71 @@ fun LocationPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 8.dp),
                     ) {
-                    items(filtered, key = { it.slug }) { loc ->
-                        val isSelected = loc.slug.equals(selectedSlug, ignoreCase = true)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onSelectLocation(loc)
-                                    onDismiss()
-                                }
-                                .testTag("location_option_${loc.slug}"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) colors.accentFill else colors.card,
-                            border = if (isSelected) BorderStroke(1.dp, colors.accentBorder) else BorderStroke(0.75.dp, colors.border),
-                        ) {
-                            Row(
+                        items(filtered, key = { it.slug }) { loc ->
+                            val isSelected = loc.slug.equals(selectedSlug, ignoreCase = true)
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .heightIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onSelectLocation(loc)
+                                        onDismiss()
+                                    }
+                                    .testTag("location_option_${loc.slug}"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) colors.accentFill else colors.card,
+                                border = if (isSelected) BorderStroke(1.dp, colors.accentBorder) else BorderStroke(0.75.dp, colors.border),
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = loc.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (isSelected) colors.accent else colors.foreground,
-                                    )
-                                    Text(
-                                        text = loc.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.mutedForeground,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .background(colors.accent.copy(alpha = 0.16f), CircleShape)
-                                            .border(1.dp, colors.accentBorder, CircleShape)
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        Text(
+                                            text = loc.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isSelected) colors.accent else colors.foreground,
+                                        )
+                                        Text(
+                                            text = loc.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.mutedForeground,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .background(colors.accent.copy(alpha = 0.16f), CircleShape)
+                                                .border(1.dp, colors.accentBorder, CircleShape)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Check,
-                                                contentDescription = "Selected",
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Text(
-                                                text = "Selected",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.accent,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = colors.accent,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                                Text(
+                                                    text = "Selected",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.accent,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -292,5 +308,4 @@ fun LocationPickerSheet(
             }
         }
     }
-}
 }

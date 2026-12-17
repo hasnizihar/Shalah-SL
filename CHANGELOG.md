@@ -4,6 +4,16 @@ All notable changes to **SalahSL** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **Daily Muhasabah & Salah Streak (`My Salah`):** Private on-device prayer tracking for all 5 obligatory prayers (`On Time (Jamath)`, `Late (Qaza)`, `Missed`), active/best streak hero card with a daily progress ring, Weekly dot-matrix overview, Monthly Salah calendar heatmap, per-prayer breakdown, and optional Post-Isha Muhasabah reminder in Settings.
+
+### Changed
+- **Unified Minimalist Home Screen Widget:** Consolidated Next Salah countdown, 5-prayer strip, active streak, monthly streak count, and monthly completion progress bar into a single borderless dark-emerald widget; removed the separate streak widget and its duplicate Settings pin button.
+- **Bottom-Sheet Prayer Status Picker:** Replaced inline expandable selector chips on both **Today** and **My Salah** with a rising Material 3 `ModalBottomSheet` vertical list (`On Time (Jamath)`, `Late (Qaza)`, `Missed`, `Clear Mark`), rendering a compact **Jamath** badge on prayer rows when marked On Time.
+- **Gregorian-Only Calendar & My Salah Polish:** Completely removed the Hijri calendar system from Today, Monthly, share cards, widgets, Settings, and preferences; refined the **Today** shortcut pill sizing on My Salah; and removed the `"Begin Your Daily Muhasabah"` prompt card.
+
 ## [1.1.2] - 2026-12-15
 
 ### Fixed

@@ -129,11 +129,6 @@ class ColomboTimeEngineTest {
         assertEquals("3:25", formatter.formatTableTimeNoSuffix("15:25", PrayerSlot.ASR, TimeFormat.H12))
         assertEquals("15:25", formatter.formatTableTimeNoSuffix("15:25", PrayerSlot.ASR, TimeFormat.H24))
 
-        val hijri0 = formatter.formatHijriDate(LocalDate.of(2026, 12, 7), offsetDays = 0)
-        val hijriPlus = formatter.formatHijriDate(LocalDate.of(2026, 12, 7), offsetDays = 1)
-        assertTrue(hijri0.isNotBlank())
-        assertTrue(hijri0 != hijriPlus)
-
         val midDay = ZonedDateTime.of(2026, 12, 6, 9, 10, 0, 0, colomboZone)
         val today = sampleDay("2026-12-06")
         val next = engine.resolveNextPrayer(today, null, midDay)

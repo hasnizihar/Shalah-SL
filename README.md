@@ -34,8 +34,9 @@
 | **Reliable Local Alerts** | Rolling 10-day on-device `AlarmManager` scheduling for the **5 obligatory prayers** (up to 50 pending alarms), pre-alert offsets (`0`, `5`, `15`, `30` min), sound styles (*Default*, *Short Chime*, *Silent*), instant rescheduling on zone change, and automatic recovery across reboots, clock changes, timezone changes, and app updates. |
 | **On-Demand GPS & Manual Picker** | Zero automatic permission prompts on first launch. Request foreground GPS only when you tap detect, or search any Sri Lankan district/city manually across all **13 official ACJU zones**. |
 | **Verified In-App Updates** | Checks `version.json` every 24 hours (plus manual **Settings → App Updates**), notifies via a dedicated channel, streams the release APK with free-space checks, verifies **both SHA-256 checksum and signing certificate**, and launches Android's package installer. |
-| **Widget & Share Cards** | Glanceable dark-emerald home screen widget (one-tap pin supported on Android 8+) plus zero-permission square PNG daily prayer share cards and plain-text copy. |
-| **Hijri Date & Themes** | Optional Hijri calendar date with `±1d` moon-sighting offset, `12h`/`24h` toggle, and adaptive OLED dark, light, or system themes using tabular monospace numerals. |
+| **Daily Muhasabah (`My Salah`)** | Private on-device tracker for all 5 obligatory prayers via a rising bottom-sheet picker (`On Time (Jamath)` with a **Jamath** row badge, `Late (Qaza)`, `Missed`), streak hero card with completion ring, Weekly dot-matrix & Monthly calendar heatmaps, and optional Post-Isha reminders. |
+| **Widget & Share Cards** | Unified minimalist home screen widget combining Next Salah countdown, borderless 5-prayer strip, active & monthly streak counts, and monthly progress bar (one-tap pin supported on Android 8+), plus zero-permission square PNG share cards and plain-text copy. |
+| **Gregorian Dates & Themes** | Clean Gregorian dates, `12h`/`24h` time format toggle, and adaptive OLED dark, light, or system themes using tabular monospace numerals. |
 
 ---
 

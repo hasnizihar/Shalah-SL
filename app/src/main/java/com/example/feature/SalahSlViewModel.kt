@@ -28,12 +28,20 @@ import com.example.domain.model.MonthSyncMetadata
 import com.example.domain.model.NextPrayerStatus
 import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.OfflineStorageSummary
+import com.example.domain.model.PrayerLogEntry
+import com.example.domain.model.PrayerLogStatus
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.PrayerWindowProgress
+import com.example.domain.model.DerivedPrayerSlotState
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimeFormat
 import com.example.domain.model.UserPrefs
 import com.example.domain.model.YearSyncResult
+import com.example.domain.usecase.MonthlyPrayerReport
+import com.example.domain.usecase.PrayerStreakSummary
+import com.example.domain.usecase.SelectedDayStreakSummary
+import com.example.domain.usecase.TrackerAnalyticsEngine
+import com.example.domain.usecase.WeeklyPrayerReport
 import com.example.feature.location.DeviceLocationOutcome
 import com.example.feature.location.LocationHelper
 import kotlinx.coroutines.CancellationException
@@ -46,6 +54,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -54,8 +63,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 
 data class TodayUiState(
     val nowColombo: ZonedDateTime,
@@ -73,6 +86,39 @@ data class TodayUiState(
     val gpsFailure: GpsFailure?,
     val scheduleError: String?,
     val isDataNotAvailable: Boolean,
+    val todaySlotStates: Map<PrayerSlot, DerivedPrayerSlotState> = emptyMap(),
+    val todayAllowedStatuses: Map<PrayerSlot, Set<PrayerLogStatus>> = emptyMap(),
+    val streakSummary: PrayerStreakSummary = PrayerStreakSummary(
+        currentStreakDays = 0,
+        bestStreakDays = 0,
+        todayPrayedCount = 0,
+        todayLoggedCount = 0,
+        todayOnTimeCount = 0,
+        todayHasExplicitMissed = false,
+        trackingStartDate = null,
+    ),
+)
+
+enum class TrackerReportTab {
+    WEEKLY,
+    MONTHLY,
+}
+
+data class TrackerUiState(
+    val todayDate: LocalDate,
+    val selectedDate: LocalDate,
+    val selectedDateSchedule: DailyPrayerTimes?,
+    val selectedDateSlotStates: Map<PrayerSlot, DerivedPrayerSlotState>,
+    val selectedDateAllowedStatuses: Map<PrayerSlot, Set<PrayerLogStatus>> = emptyMap(),
+    val streaks: PrayerStreakSummary,
+    val selectedDaySummary: SelectedDayStreakSummary? = null,
+    val weeklyReport: WeeklyPrayerReport,
+    val monthlyReport: MonthlyPrayerReport,
+    val selectedReportTab: TrackerReportTab,
+    val userPrefs: UserPrefs,
+    val hasAnyLogs: Boolean,
+    val canStepSelectedDateNext: Boolean,
+    val isMissingSelectedTodaySchedule: Boolean = false,
 )
 
 data class MonthlyUiState(
@@ -99,6 +145,8 @@ data class SettingsUiState(
     val hasNotificationPermission: Boolean,
     val scheduledAlarmsCount: Int?,
     val testAlertFeedback: String?,
+    val postIshaPreviewTime: String? = null,
+    val historyClearedFeedback: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -115,6 +163,7 @@ class SalahSlViewModel(
     private val installedVersionCode: Int = BuildConfig.VERSION_CODE,
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
     private val onWidgetRefresh: () -> Unit = {},
+    private val analyticsEngine: TrackerAnalyticsEngine = TrackerAnalyticsEngine(timeEngine),
 ) : ViewModel() {
 
     private val _nowColombo = MutableStateFlow(timeEngine.getSriLankaNow())
@@ -163,6 +212,17 @@ class SalahSlViewModel(
     private val _hasNotificationPermission = MutableStateFlow(notificationScheduler.hasNotificationPermission())
     private val _scheduledAlarmsCount = MutableStateFlow<Int?>(null)
     private val _testAlertFeedback = MutableStateFlow<String?>(null)
+    private val _historyClearedFeedback = MutableStateFlow<String?>(null)
+
+    // Prayer tracker state
+    private val _selectedTrackerDate = MutableStateFlow(initialToday)
+    private val _selectedTrackerWeekAnchor = MutableStateFlow(initialToday)
+    private val _selectedTrackerMonth = MutableStateFlow(YearMonth.from(initialToday))
+    private val _trackerReportTab = MutableStateFlow(TrackerReportTab.WEEKLY)
+    private val allPrayerLogsFlow: StateFlow<List<PrayerLogEntry>> = repository.observeAllPrayerLogs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val persistedTrackingStartDateFlow: StateFlow<LocalDate?> = repository.observeTrackingStartDate()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // In-app update state
     private val _appUpdateUiState = MutableStateFlow(
@@ -255,9 +315,39 @@ class SalahSlViewModel(
         val progress = timeEngine.computePrayerWindowProgress(todaySched, tomorrowSched, next, now)
         TodayCore(now, prefs, todaySched, tomorrowSched, next, current, progress, meta)
     }.combine(todaySyncFlags) { core, flags ->
+        TodayWithFlags(core, flags)
+    }.combine(
+        combine(allPrayerLogsFlow, persistedTrackingStartDateFlow) { logs, persistedStart -> logs to persistedStart },
+    ) { packed, (logs, persistedStart) ->
+        val core = packed.core
+        val flags = packed.flags
+        val today = core.now.toLocalDate()
+        val todayStr = timeEngine.dateStr(today)
+        val logsBySlot = logs
+            .filter { it.date == todayStr }
+            .associate { it.slot to it.status }
+        val slotStates = PrayerSlot.obligatoryEntries.associateWith { slot ->
+            analyticsEngine.resolveDerivedSlotState(
+                targetDate = today,
+                slot = slot,
+                loggedStatus = logsBySlot[slot],
+                scheduleForDate = core.todaySched,
+                nowColombo = core.now,
+            )
+        }
+        val allowedStatuses = PrayerSlot.obligatoryEntries.associateWith { slot ->
+            analyticsEngine.allowedStatusesForSlot(
+                targetDate = today,
+                slot = slot,
+                scheduleForDate = core.todaySched,
+                nowColombo = core.now,
+            )
+        }
+        val streaks = analyticsEngine.computeStreaks(logs, core.now, persistedStart)
+
         TodayUiState(
             nowColombo = core.now,
-            todayDate = core.now.toLocalDate(),
+            todayDate = today,
             userPrefs = core.prefs,
             todaySchedule = core.todaySched,
             tomorrowSchedule = core.tomorrowSched,
@@ -271,6 +361,9 @@ class SalahSlViewModel(
             gpsFailure = flags.gpsFailure,
             scheduleError = flags.error,
             isDataNotAvailable = _todayDataNotAvailable.value,
+            todaySlotStates = slotStates,
+            todayAllowedStatuses = allowedStatuses,
+            streakSummary = streaks,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -291,6 +384,112 @@ class SalahSlViewModel(
             gpsFailure = null,
             scheduleError = null,
             isDataNotAvailable = false,
+        ),
+    )
+
+    private val selectedTrackerScheduleFlow: StateFlow<DailyPrayerTimes?> = combine(
+        userPrefs.map { it.slug }.distinctUntilChanged(),
+        _selectedTrackerDate,
+    ) { slug, date -> slug to timeEngine.dateStr(date) }
+        .flatMapLatest { (slug, dateStr) -> repository.observeDay(slug, dateStr) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val trackerDateControlsFlow = combine(
+        _selectedTrackerDate,
+        _selectedTrackerWeekAnchor,
+        _selectedTrackerMonth,
+        _trackerReportTab,
+    ) { selectedDate, weekAnchor, month, tab ->
+        TrackerDateControls(selectedDate, weekAnchor, month, tab)
+    }
+
+    val trackerUiState: StateFlow<TrackerUiState> = combine(
+        _nowColombo,
+        userPrefs,
+        todayScheduleFlow,
+        selectedTrackerScheduleFlow,
+        combine(allPrayerLogsFlow, persistedTrackingStartDateFlow) { logs, persistedStart -> logs to persistedStart },
+    ) { now, prefs, todaySched, selectedSched, (logs, persistedStart) ->
+        TrackerCore(now, prefs, todaySched, selectedSched, logs, persistedStart)
+    }.combine(trackerDateControlsFlow) { core, controls ->
+        val today = core.now.toLocalDate()
+        val effectiveDate = if (controls.selectedDate.isAfter(today)) today else controls.selectedDate
+        val selectedDateStr = timeEngine.dateStr(effectiveDate)
+        val logsBySlot = core.logs
+            .filter { it.date == selectedDateStr }
+            .associate { it.slot to it.status }
+        val slotStates = PrayerSlot.obligatoryEntries.associateWith { slot ->
+            analyticsEngine.resolveDerivedSlotState(
+                targetDate = effectiveDate,
+                slot = slot,
+                loggedStatus = logsBySlot[slot],
+                scheduleForDate = core.selectedSched,
+                nowColombo = core.now,
+            )
+        }
+        val allowedStatuses = PrayerSlot.obligatoryEntries.associateWith { slot ->
+            analyticsEngine.allowedStatusesForSlot(
+                targetDate = effectiveDate,
+                slot = slot,
+                scheduleForDate = core.selectedSched,
+                nowColombo = core.now,
+            )
+        }
+        val streaks = analyticsEngine.computeStreaks(core.logs, core.now, core.persistedTrackingStartDate)
+        val selectedDaySummary = analyticsEngine.computeSelectedDaySummary(
+            selectedDate = effectiveDate,
+            entries = core.logs,
+            nowColombo = core.now,
+            persistedTrackingStartDate = core.persistedTrackingStartDate,
+        )
+        val weekly = analyticsEngine.buildWeeklyReport(
+            weekAnchorDate = controls.weekAnchor,
+            entries = core.logs,
+            todaySchedule = core.todaySched,
+            nowColombo = core.now,
+            persistedTrackingStartDate = core.persistedTrackingStartDate,
+        )
+        val monthly = analyticsEngine.buildMonthlyReport(
+            yearMonth = controls.month,
+            entries = core.logs,
+            todaySchedule = core.todaySched,
+            nowColombo = core.now,
+            persistedTrackingStartDate = core.persistedTrackingStartDate,
+        )
+        val missingSelectedTodaySchedule = effectiveDate == today &&
+            core.selectedSched?.date != selectedDateStr
+        TrackerUiState(
+            todayDate = today,
+            selectedDate = effectiveDate,
+            selectedDateSchedule = core.selectedSched,
+            selectedDateSlotStates = slotStates,
+            selectedDateAllowedStatuses = allowedStatuses,
+            streaks = streaks,
+            selectedDaySummary = selectedDaySummary,
+            weeklyReport = weekly,
+            monthlyReport = monthly,
+            selectedReportTab = controls.tab,
+            userPrefs = core.prefs,
+            hasAnyLogs = core.logs.isNotEmpty() || core.persistedTrackingStartDate != null,
+            canStepSelectedDateNext = effectiveDate.isBefore(today),
+            isMissingSelectedTodaySchedule = missingSelectedTodaySchedule,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = TrackerUiState(
+            todayDate = initialToday,
+            selectedDate = initialToday,
+            selectedDateSchedule = null,
+            selectedDateSlotStates = PrayerSlot.obligatoryEntries.associateWith { DerivedPrayerSlotState.UPCOMING },
+            streaks = analyticsEngine.computeStreaks(emptyList(), _nowColombo.value),
+            selectedDaySummary = analyticsEngine.computeSelectedDaySummary(initialToday, emptyList(), _nowColombo.value),
+            weeklyReport = analyticsEngine.buildWeeklyReport(initialToday, emptyList(), null, _nowColombo.value),
+            monthlyReport = analyticsEngine.buildMonthlyReport(YearMonth.from(initialToday), emptyList(), null, _nowColombo.value),
+            selectedReportTab = TrackerReportTab.WEEKLY,
+            userPrefs = userPrefs.value,
+            hasAnyLogs = false,
+            canStepSelectedDateNext = false,
         ),
     )
 
@@ -378,6 +577,21 @@ class SalahSlViewModel(
             SettingsFlags(checking, exact, notifPerm, count, testMsg)
         },
     ) { core, flags ->
+        core to flags
+    }.combine(
+        combine(todayScheduleFlow, todayDateFlow, _historyClearedFeedback) { sched, today, clearFeedback ->
+            Triple(sched, today, clearFeedback)
+        },
+    ) { (core, flags), (todaySched, today, clearFeedback) ->
+        val postIshaPreview = todaySched?.let { sched ->
+            val ishaZdt = timeEngine.toZonedDateTime(today, sched.isha)
+            ishaZdt?.plusMinutes(core.prefs.notificationPrefs.postIshaReminderDelayMinutes.toLong())
+                ?.toLocalTime()
+                ?.let { t ->
+                    val hhmm = t.format(DateTimeFormatter.ofPattern("HH:mm"))
+                    formatter.formatTime(hhmm, core.prefs.timeFormat)
+                }
+        }
         SettingsUiState(
             userPrefs = core.prefs,
             offlineSummary = core.summary,
@@ -389,6 +603,8 @@ class SalahSlViewModel(
             hasNotificationPermission = flags.hasNotifPerm,
             scheduledAlarmsCount = flags.scheduledCount,
             testAlertFeedback = flags.testFeedback,
+            postIshaPreviewTime = postIshaPreview,
+            historyClearedFeedback = clearFeedback,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -411,6 +627,7 @@ class SalahSlViewModel(
         startColomboClockTicker()
         bootstrapData()
         observeSlugOrDateChangesForSync()
+        observeMidnightAndBoundaryTransitions()
         observeUpdatePreferences()
         scheduleStartupUpdateCheck()
     }
@@ -459,9 +676,65 @@ class SalahSlViewModel(
         }
     }
 
+    private fun observeMidnightAndBoundaryTransitions() {
+        viewModelScope.launch {
+            var lastObservedToday = initialToday
+            todayDateFlow.collect { newToday ->
+                if (newToday != lastObservedToday) {
+                    if (_selectedTrackerDate.value == lastObservedToday) {
+                        _selectedTrackerDate.value = newToday
+                    }
+                    val prevWeekStart = lastObservedToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    val newWeekStart = newToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    if (_selectedTrackerWeekAnchor.value.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) == prevWeekStart) {
+                        _selectedTrackerWeekAnchor.value = newWeekStart
+                    }
+                    if (_selectedTrackerMonth.value == YearMonth.from(lastObservedToday)) {
+                        _selectedTrackerMonth.value = YearMonth.from(newToday)
+                    }
+                    if (_monthlyYearMonth.value == (lastObservedToday.year to lastObservedToday.monthValue)) {
+                        _monthlyYearMonth.value = newToday.year to newToday.monthValue
+                    }
+                    lastObservedToday = newToday
+                    onWidgetRefresh()
+                    val count = notificationScheduler.rescheduleRollingNotifications()
+                    _scheduledAlarmsCount.value = count
+                }
+            }
+        }
+
+        // Refresh widget cleanly when crossing a prayer boundary or when today's timetable updates
+        viewModelScope.launch {
+            todayUiState
+                .map { state ->
+                    listOf(
+                        state.todayDate,
+                        state.currentPrayer,
+                        (state.nextPrayer as? NextPrayerStatus.UpcomingToday)?.slot,
+                        state.todaySchedule?.date,
+                        state.todaySchedule?.fajr,
+                    )
+                }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    onWidgetRefresh()
+                }
+        }
+    }
+
     fun onAppForeground() {
+        val freshNow = timeEngine.getSriLankaNow()
+        _nowColombo.value = freshNow
         refreshSystemNotificationCapabilities()
         onWidgetRefresh()
+        val today = freshNow.toLocalDate()
+        val slug = userPrefs.value.slug
+        if (todayScheduleFlow.value?.date != timeEngine.dateStr(today) && !_isTodaySyncing.value) {
+            viewModelScope.launch {
+                syncCurrentSchedule(slug, today, force = false)
+            }
+        }
         // Auto-recover if the user just granted permission or turned on location in Settings
         val currentFailure = _gpsFailure.value
         val shouldRetryGps = (currentFailure == GpsFailure.PermissionDenied && locationHelper.hasAnyLocationPermission()) ||
@@ -621,20 +894,6 @@ class SalahSlViewModel(
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
     }
 
-    fun setShowHijriDate(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsStore.setShowHijriDate(enabled)
-            onWidgetRefresh()
-        }
-    }
-
-    fun setHijriOffsetDays(offsetDays: Int) {
-        viewModelScope.launch {
-            prefsStore.setHijriOffsetDays(offsetDays)
-            onWidgetRefresh()
-        }
-    }
-
     // Monthly actions
     fun selectMonth(year: Int, month: Int) {
         val clampedMonth = month.coerceIn(1, 12)
@@ -727,6 +986,103 @@ class SalahSlViewModel(
             prefsStore.updateNotificationPrefs { it.copy(soundStyle = style) }
             val count = notificationScheduler.rescheduleRollingNotifications()
             _scheduledAlarmsCount.value = count
+        }
+    }
+
+    fun setPostIshaReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.updateNotificationPrefs { it.copy(postIshaReminderEnabled = enabled) }
+            refreshSystemNotificationCapabilities()
+            val count = notificationScheduler.rescheduleRollingNotifications()
+            _scheduledAlarmsCount.value = count
+        }
+    }
+
+    fun setPostIshaReminderDelayMinutes(minutes: Int) {
+        val normalized = com.example.domain.model.NotificationPrefs.normalizePostIshaDelay(minutes)
+        viewModelScope.launch {
+            prefsStore.updateNotificationPrefs { it.copy(postIshaReminderDelayMinutes = normalized) }
+            val count = notificationScheduler.rescheduleRollingNotifications()
+            _scheduledAlarmsCount.value = count
+        }
+    }
+
+    // Prayer Tracker actions
+    fun setPrayerLogStatus(
+        date: LocalDate,
+        slot: PrayerSlot,
+        status: PrayerLogStatus?,
+    ) {
+        viewModelScope.launch {
+            val now = timeEngine.getSriLankaNow()
+            _nowColombo.value = now
+            val today = now.toLocalDate()
+            if (date.isAfter(today)) return@launch
+            val sched = if (date == today) {
+                todayScheduleFlow.value ?: repository.getDayPerpetualOnce(userPrefs.value.slug, date)
+            } else {
+                null
+            }
+            val dateStr = timeEngine.dateStr(date)
+            val existingStatus = allPrayerLogsFlow.value
+                .firstOrNull { it.date == dateStr && it.slot == slot }
+                ?.status
+            if (!analyticsEngine.isStatusMutationAllowed(date, slot, status, sched, now, existingStatus)) {
+                return@launch
+            }
+            repository.setPrayerLogStatus(date, slot, status)
+            onWidgetRefresh()
+        }
+    }
+
+    fun selectTrackerDate(date: LocalDate) {
+        val today = timeEngine.todayDate()
+        val clamped = if (date.isAfter(today)) today else date
+        _selectedTrackerDate.value = clamped
+        _selectedTrackerWeekAnchor.value = clamped.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        _selectedTrackerMonth.value = YearMonth.from(clamped)
+    }
+
+    fun stepTrackerDate(deltaDays: Int) {
+        selectTrackerDate(_selectedTrackerDate.value.plusDays(deltaDays.toLong()))
+    }
+
+    fun jumpTrackerToToday() {
+        val today = timeEngine.todayDate()
+        _selectedTrackerDate.value = today
+        _selectedTrackerWeekAnchor.value = today
+        _selectedTrackerMonth.value = YearMonth.from(today)
+    }
+
+    fun stepTrackerWeek(deltaWeeks: Int) {
+        val today = todayDateFlow.value
+        val candidate = _selectedTrackerWeekAnchor.value.plusWeeks(deltaWeeks.toLong())
+        val currentWeekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        val candidateWeekStart = candidate.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        if (!candidateWeekStart.isAfter(currentWeekStart)) {
+            _selectedTrackerWeekAnchor.value = candidateWeekStart
+        }
+    }
+
+    fun stepTrackerMonth(deltaMonths: Int) {
+        val currentMonth = YearMonth.from(todayDateFlow.value)
+        val candidate = _selectedTrackerMonth.value.plusMonths(deltaMonths.toLong())
+        if (!candidate.isAfter(currentMonth)) {
+            _selectedTrackerMonth.value = candidate
+        }
+    }
+
+    fun setTrackerReportTab(tab: TrackerReportTab) {
+        _trackerReportTab.value = tab
+    }
+
+    fun clearAllPrayerHistory() {
+        viewModelScope.launch {
+            repository.clearAllPrayerLogs()
+            onWidgetRefresh()
+            _historyClearedFeedback.value = "Salah History cleared from this device."
+            delay(3_500L)
+            _historyClearedFeedback.value = null
         }
     }
 
@@ -1020,6 +1376,27 @@ class SalahSlViewModel(
         val isOffline: Boolean,
         val gpsFailure: GpsFailure?,
         val error: String?,
+    )
+
+    private data class TodayWithFlags(
+        val core: TodayCore,
+        val flags: TodayFlags,
+    )
+
+    private data class TrackerCore(
+        val now: ZonedDateTime,
+        val prefs: UserPrefs,
+        val todaySched: DailyPrayerTimes?,
+        val selectedSched: DailyPrayerTimes?,
+        val logs: List<PrayerLogEntry>,
+        val persistedTrackingStartDate: LocalDate?,
+    )
+
+    private data class TrackerDateControls(
+        val selectedDate: LocalDate,
+        val weekAnchor: LocalDate,
+        val month: YearMonth,
+        val tab: TrackerReportTab,
     )
 
     private data class MonthlyCore(

@@ -90,7 +90,7 @@ class YearRolloverAndWidgetLogicTest {
         val snapshot = builder.build(prefs, dec31Schedule, jan01Schedule, now)
 
         assertEquals("Colombo · Colombo", snapshot.locationLabel)
-        assertEquals("UPCOMING", snapshot.heroCaption)
+        assertEquals("NEXT SALAH", snapshot.heroCaption)
         assertEquals("Asr", snapshot.heroPrayerName)
         assertEquals("3:35 PM", snapshot.heroTime)
         assertEquals("in 1h 35m", snapshot.heroRemaining)

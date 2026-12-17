@@ -7,9 +7,7 @@ import com.example.domain.model.TimeFormat
 import com.example.domain.model.normalizeLocationTitle
 import java.time.LocalDate
 import java.time.ZonedDateTime
-import java.time.chrono.HijrahDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoField
 import java.util.Locale
 
 class PrayerFormatter(
@@ -25,21 +23,6 @@ class PrayerFormatter(
     private val shortDateFmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
     private val monthYearFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     private val weekdayShortFmt = DateTimeFormatter.ofPattern("EEE", Locale.US)
-
-    private val hijriMonths = listOf(
-        "Muharram",
-        "Safar",
-        "Rabi' al-Awwal",
-        "Rabi' al-Thani",
-        "Jumada al-Awwal",
-        "Jumada al-Thani",
-        "Rajab",
-        "Sha'ban",
-        "Ramadan",
-        "Shawwal",
-        "Dhu al-Qi'dah",
-        "Dhu al-Hijjah",
-    )
 
     fun formatTime(rawTime: String, format: TimeFormat): String {
         val parsed = timeEngine.parsePrayerTime(rawTime) ?: return rawTime
@@ -94,25 +77,6 @@ class PrayerFormatter(
 
     fun formatWeekdayShort(date: LocalDate): String = date.format(weekdayShortFmt)
 
-    /**
-     * Computes the Sri Lankan Hijri date string with optional ±1 day moon-sighting offset.
-     */
-    fun formatHijriDate(
-        date: LocalDate,
-        offsetDays: Int = 0,
-        includeYear: Boolean = false,
-    ): String {
-        return runCatching {
-            val adjusted = date.plusDays(offsetDays.coerceIn(-1, 1).toLong())
-            val hijrah = HijrahDate.from(adjusted)
-            val day = hijrah.get(ChronoField.DAY_OF_MONTH)
-            val monthIndex = (hijrah.get(ChronoField.MONTH_OF_YEAR) - 1).coerceIn(0, 11)
-            val year = hijrah.get(ChronoField.YEAR)
-            val monthName = hijriMonths[monthIndex]
-            if (includeYear) "$day $monthName $year AH" else "$day $monthName"
-        }.getOrDefault("")
-    }
-
     fun formatCountdown(remainingSeconds: Long): String {
         val safe = remainingSeconds.coerceAtLeast(0L)
         val hours = safe / 3600
@@ -138,7 +102,6 @@ class PrayerFormatter(
         districtBadge: String?,
         schedule: DailyPrayerTimes,
         format: TimeFormat,
-        hijriDateLabel: String? = null,
     ): String {
         val cleanName = normalizeLocationTitle(locationName)
         val dateObj = schedule.localDateOrNull()
@@ -151,13 +114,7 @@ class PrayerFormatter(
 
         val lines = buildList {
             add("🕌 SalahSL · $headerLocation")
-            add(
-                if (!hijriDateLabel.isNullOrBlank()) {
-                    "📅 $dateLabel · $hijriDateLabel"
-                } else {
-                    "📅 $dateLabel"
-                },
-            )
+            add("📅 $dateLabel")
             add("")
             for (slot in PrayerSlot.entries) {
                 val paddedLabel = slot.label.padEnd(8, ' ')

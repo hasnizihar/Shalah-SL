@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -61,6 +63,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,9 +79,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,7 +126,7 @@ fun MonthlyScreen(
     onRetrySync: () -> Unit,
     onOpenPdf: (String) -> Unit,
     onCopyRowTimes: (String) -> Unit,
-    onShareRowCard: ((DailyPrayerTimes, String?) -> Unit)? = null,
+    onShareRowCard: ((DailyPrayerTimes) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
@@ -181,6 +187,9 @@ fun MonthlyScreen(
     ) {
         val horizontalPadding = if (maxWidth >= 600.dp) 24.dp else 14.dp
         val isCompactWidth = maxWidth < 380.dp
+        val fontScale = LocalDensity.current.fontScale
+        val useCompactTable = showSunriseColumn || isCompactWidth || fontScale > 1.15f
+        val useUltraCompactTable = showSunriseColumn && (isCompactWidth || fontScale > 1.15f)
 
         Column(
             modifier = Modifier
@@ -189,30 +198,32 @@ fun MonthlyScreen(
                 .padding(horizontal = horizontalPadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Tight Top Header: Title + Location Chip + Inline PDF Action
-            Row(
+            // Tight Top Header: Title + Location Chip + Inline PDF Action (wraps gracefully on narrow/scaled screens)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Monthly",
+                    text = stringResource(R.string.nav_monthly),
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.foreground,
                     maxLines = 1,
                     modifier = Modifier
-                        .weight(1f)
+                        .align(Alignment.CenterVertically)
                         .padding(end = 8.dp),
                 )
 
                 Row(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     state.metadata?.sourcePdfUrl?.takeIf { it.isNotBlank() }?.let { pdfUrl ->
                         Surface(
                             modifier = Modifier
-                                .heightIn(min = 40.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -223,7 +234,7 @@ fun MonthlyScreen(
                             color = colors.secondary,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -237,6 +248,8 @@ fun MonthlyScreen(
                                     text = "PDF",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.foreground,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -244,7 +257,8 @@ fun MonthlyScreen(
 
                     Surface(
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onOpenLocationPicker)
                             .testTag("monthly_location_button"),
@@ -252,7 +266,7 @@ fun MonthlyScreen(
                         color = colors.secondary,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -268,7 +282,7 @@ fun MonthlyScreen(
                                 color = colors.foreground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 128.dp),
+                                modifier = Modifier.widthIn(max = if (isCompactWidth) 116.dp else 160.dp),
                             )
                         }
                     }
@@ -325,15 +339,16 @@ fun MonthlyScreen(
                                     text = "Date",
                                     style = SalahSlMonoStyles.TableHeader,
                                     color = colors.mutedForeground,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier
-                                        .weight(1.22f)
+                                        .weight(1.28f)
                                         .padding(start = 4.dp),
                                 )
                                 visibleSlots.forEach { slot ->
                                     val amPmHint = when {
                                         state.userPrefs.timeFormat == TimeFormat.H24 -> null
                                         slot == PrayerSlot.FAJR || slot == PrayerSlot.SUNRISE -> "AM"
-                                        slot == PrayerSlot.DHUHR -> "PM"
                                         else -> "PM"
                                     }
                                     Column(
@@ -341,10 +356,11 @@ fun MonthlyScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         Text(
-                                            text = shortHeaderLabel(slot, showSunriseColumn && isCompactWidth),
+                                            text = shortHeaderLabel(slot, useUltraCompactTable),
                                             style = SalahSlMonoStyles.TableHeader,
                                             color = if (slot == PrayerSlot.SUNRISE) colors.mutedForeground.copy(alpha = 0.8f) else colors.foreground,
                                             maxLines = 1,
+                                            softWrap = false,
                                             textAlign = TextAlign.Center,
                                         )
                                         if (amPmHint != null) {
@@ -353,6 +369,8 @@ fun MonthlyScreen(
                                                 fontSize = 9.sp,
                                                 lineHeight = 10.sp,
                                                 color = colors.mutedForeground.copy(alpha = 0.65f),
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -366,7 +384,7 @@ fun MonthlyScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .weight(1f),
-                                contentPadding = PaddingValues(bottom = 64.dp),
+                                contentPadding = PaddingValues(bottom = 72.dp),
                             ) {
                                 items(state.days, key = { it.date }) { day ->
                                     val parsedDate = day.localDateOrNull()
@@ -379,7 +397,7 @@ fun MonthlyScreen(
                                         visibleSlots = visibleSlots,
                                         isToday = isToday,
                                         isFriday = isFriday,
-                                        isCompact = showSunriseColumn || isCompactWidth,
+                                        isCompact = useCompactTable,
                                         timeFormat = state.userPrefs.timeFormat,
                                         formatter = formatter,
                                         onClick = {
@@ -407,7 +425,8 @@ fun MonthlyScreen(
                     ) {
                         Surface(
                             modifier = Modifier
-                                .heightIn(min = 40.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -436,7 +455,7 @@ fun MonthlyScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = "Jump to Today",
+                                    text = stringResource(R.string.monthly_jump_to_today),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.primaryButtonFg,
@@ -483,19 +502,10 @@ fun MonthlyScreen(
         }
     }
 
-    // Tap-any-row Daily Summary Bottom Sheet (shows Hijri date, Sunrise, all 6 prayers, Copy & Share)
+    // Tap-any-row Daily Summary Bottom Sheet (shows Sunrise, all 6 prayers, Copy & Share)
     selectedDayForDrawer?.let { day ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val parsed = day.localDateOrNull()
-        val hijriText = if (state.userPrefs.showHijriDate && parsed != null) {
-            formatter.formatHijriDate(
-                date = parsed,
-                offsetDays = state.userPrefs.hijriOffsetDays,
-                includeYear = true,
-            ).takeIf { it.isNotBlank() }
-        } else {
-            null
-        }
         val isCopied = copiedDate == day.date
 
         ModalBottomSheet(
@@ -509,6 +519,7 @@ fun MonthlyScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp)
                     .padding(bottom = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -524,17 +535,16 @@ fun MonthlyScreen(
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.foreground,
                         )
-                        val sub = listOfNotNull(
-                            state.userPrefs.displayLocationName,
-                            hijriText,
-                        ).joinToString(" · ")
                         Text(
-                            text = sub,
+                            text = state.userPrefs.displayLocationName,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.accent,
                         )
                     }
-                    IconButton(onClick = { selectedDayForDrawer = null }) {
+                    IconButton(
+                        onClick = { selectedDayForDrawer = null },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = "Close day summary",
@@ -580,73 +590,98 @@ fun MonthlyScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val text = formatter.formatDailyPrayerTimesText(
-                                    locationName = state.userPrefs.displayLocationName,
-                                    districtBadge = state.userPrefs.resolutionBadge,
-                                    schedule = day,
-                                    format = state.userPrefs.timeFormat,
-                                    hijriDateLabel = hijriText,
-                                )
-                                onCopyRowTimes(text)
-                                copiedDate = day.date
-                            },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isCopied) colors.accentFill else colors.secondary,
-                        border = if (isCopied) BorderStroke(1.dp, colors.accentBorder) else null,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackActions = maxWidth < 280.dp || LocalDensity.current.fontScale > 1.35f
+
+                    val copyBtn: @Composable (Modifier) -> Unit = { m ->
+                        Surface(
+                            modifier = m
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val text = formatter.formatDailyPrayerTimesText(
+                                        locationName = state.userPrefs.displayLocationName,
+                                        districtBadge = state.userPrefs.resolutionBadge,
+                                        schedule = day,
+                                        format = state.userPrefs.timeFormat,
+                                    )
+                                    onCopyRowTimes(text)
+                                    copiedDate = day.date
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCopied) colors.accentFill else colors.secondary,
+                            border = if (isCopied) BorderStroke(1.dp, colors.accentBorder) else null,
                         ) {
-                            Icon(
-                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = null,
-                                tint = if (isCopied) colors.accent else colors.foreground,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isCopied) "Copied!" else "Copy Day",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isCopied) colors.accent else colors.foreground,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    tint = if (isCopied) colors.accent else colors.foreground,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isCopied) "Copied!" else "Copy Day",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isCopied) colors.accent else colors.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
 
-                    if (onShareRowCard != null) {
-                        Button(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onShareRowCard(day, hijriText)
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primaryButtonBg,
-                                contentColor = colors.primaryButtonFg,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
+                    val shareBtn: @Composable (Modifier) -> Unit = { m ->
+                        if (onShareRowCard != null) {
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onShareRowCard(day)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primaryButtonBg,
+                                    contentColor = colors.primaryButtonFg,
+                                ),
+                                modifier = m.heightIn(min = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_share_card),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    if (stackActions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share Card", fontWeight = FontWeight.SemiBold)
+                            copyBtn(Modifier.fillMaxWidth())
+                            shareBtn(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            copyBtn(Modifier.weight(1f))
+                            shareBtn(Modifier.weight(1f))
                         }
                     }
                 }
@@ -656,12 +691,12 @@ fun MonthlyScreen(
 }
 
 private fun shortHeaderLabel(slot: PrayerSlot, ultraCompact: Boolean): String = when (slot) {
-    PrayerSlot.FAJR -> "Fajr"
-    PrayerSlot.SUNRISE -> if (ultraCompact) "Rise" else "Sunr"
-    PrayerSlot.DHUHR -> "Dhuhr"
+    PrayerSlot.FAJR -> if (ultraCompact) "Faj" else "Fajr"
+    PrayerSlot.SUNRISE -> if (ultraCompact) "Shr" else "Sunr"
+    PrayerSlot.DHUHR -> if (ultraCompact) "Dhu" else "Dhuhr"
     PrayerSlot.ASR -> "Asr"
-    PrayerSlot.MAGHRIB -> if (ultraCompact) "Magh" else "Magh"
-    PrayerSlot.ISHA -> "Isha"
+    PrayerSlot.MAGHRIB -> if (ultraCompact) "Mag" else "Magh"
+    PrayerSlot.ISHA -> if (ultraCompact) "Ish" else "Isha"
 }
 
 @Composable
@@ -678,151 +713,178 @@ private fun MonthControlsBar(
 ) {
     val colors = SalahSlTheme.colors
     var showMonthMenu by remember { mutableStateOf(false) }
+    val fontScale = LocalDensity.current.fontScale
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Unified Month Stepper Pill
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 44.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = colors.card,
-            border = BorderStroke(0.75.dp, colors.border),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stackControls = maxWidth < 340.dp || fontScale > 1.25f
+
+        val stepperPill: @Composable (Modifier) -> Unit = { mod ->
+            Surface(
+                modifier = mod.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = colors.card,
+                border = BorderStroke(0.75.dp, colors.border),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clickable { onStepMonth(-1) }
-                        .testTag("prev_month_button"),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        contentDescription = "Previous month",
-                        tint = colors.foreground,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Box(modifier = Modifier.weight(1f)) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .clickable { showMonthMenu = true }
-                            .padding(horizontal = 6.dp)
-                            .testTag("month_dropdown_button"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clickable { onStepMonth(-1) }
+                            .testTag("prev_month_button"),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = formatter.formatMonthYear(selectedYear, selectedMonth),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.foreground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = "Previous month",
+                            tint = colors.foreground,
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.accent,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = "Pick month",
-                                tint = colors.mutedForeground,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
                     }
 
-                    DropdownMenu(
-                        expanded = showMonthMenu,
-                        onDismissRequest = { showMonthMenu = false },
-                        modifier = Modifier
-                            .background(colors.popover)
-                            .heightIn(max = 360.dp),
-                    ) {
-                        val yearsToShow = availableYears.ifEmpty { listOf(selectedYear) }
-                        yearsToShow.forEach { yr ->
-                            for (m in 1..12) {
-                                val monthName = Month.of(m).getDisplayName(TextStyle.FULL, Locale.US)
-                                val isSelected = yr == selectedYear && m == selectedMonth
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "$monthName $yr",
-                                            color = if (isSelected) colors.accent else colors.foreground,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        )
-                                    },
-                                    onClick = {
-                                        showMonthMenu = false
-                                        onSelectMonth(yr, m)
-                                    },
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { showMonthMenu = true }
+                                .padding(horizontal = 6.dp)
+                                .testTag("month_dropdown_button"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = formatter.formatMonthYear(selectedYear, selectedMonth),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "Pick month",
+                                    tint = colors.mutedForeground,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
+
+                        DropdownMenu(
+                            expanded = showMonthMenu,
+                            onDismissRequest = { showMonthMenu = false },
+                            modifier = Modifier
+                                .background(colors.popover)
+                                .heightIn(max = 360.dp),
+                        ) {
+                            val yearsToShow = availableYears.ifEmpty { listOf(selectedYear) }
+                            yearsToShow.forEach { yr ->
+                                for (m in 1..12) {
+                                    val monthName = Month.of(m).getDisplayName(TextStyle.FULL, Locale.US)
+                                    val isSelected = yr == selectedYear && m == selectedMonth
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "$monthName $yr",
+                                                color = if (isSelected) colors.accent else colors.foreground,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            showMonthMenu = false
+                                            onSelectMonth(yr, m)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clickable { onStepMonth(1) }
+                            .testTag("next_month_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Next month",
+                            tint = colors.foreground,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
+            }
+        }
 
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clickable { onStepMonth(1) }
-                        .testTag("next_month_button"),
-                    contentAlignment = Alignment.Center,
+        val sunriseChip: @Composable (Modifier) -> Unit = { mod ->
+            Surface(
+                modifier = mod
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onToggleSunrise)
+                    .testTag("toggle_sunrise_column_chip"),
+                shape = RoundedCornerShape(12.dp),
+                color = if (showSunriseColumn) colors.accentFill else colors.secondary,
+                border = if (showSunriseColumn) BorderStroke(1.dp, colors.accentBorder) else null,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = "Next month",
-                        tint = colors.foreground,
-                        modifier = Modifier.size(20.dp),
+                        imageVector = Icons.Outlined.WbTwilight,
+                        contentDescription = null,
+                        tint = if (showSunriseColumn) colors.accent else colors.mutedForeground,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (showSunriseColumn) {
+                            stringResource(R.string.monthly_sunrise_chip_active)
+                        } else {
+                            stringResource(R.string.monthly_sunrise_chip_inactive)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (showSunriseColumn) colors.accent else colors.foreground,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
         }
 
-        // Toggleable "+ Sunrise" chip
-        Surface(
-            modifier = Modifier
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onToggleSunrise)
-                .testTag("toggle_sunrise_column_chip"),
-            shape = RoundedCornerShape(12.dp),
-            color = if (showSunriseColumn) colors.accentFill else colors.secondary,
-            border = if (showSunriseColumn) BorderStroke(1.dp, colors.accentBorder) else null,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+        if (stackControls) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.WbTwilight,
-                    contentDescription = null,
-                    tint = if (showSunriseColumn) colors.accent else colors.mutedForeground,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = if (showSunriseColumn) "Sunrise" else "+ Sunrise",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (showSunriseColumn) colors.accent else colors.foreground,
-                    maxLines = 1,
-                )
+                stepperPill(Modifier.fillMaxWidth())
+                sunriseChip(Modifier.align(Alignment.End))
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                stepperPill(Modifier.weight(1f))
+                sunriseChip(Modifier)
             }
         }
     }
@@ -850,14 +912,22 @@ private fun ZeroScrollMonthlyRow(
 
     val dayNum = parsedDate?.dayOfMonth?.toString()?.padStart(2, '0') ?: day.date.takeLast(2)
     val weekday = parsedDate?.let { formatter.formatWeekdayShort(it) } ?: "--"
+    val fullDateText = parsedDate?.let { formatter.formatFullDate(it) } ?: day.date
+    val rowAccessibilityDesc = if (isFriday) {
+        stringResource(R.string.monthly_jumuah_cd, fullDateText)
+    } else {
+        fullDateText
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(rowBg)
-            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
             .height(IntrinsicSize.Min)
-            .heightIn(min = 46.dp)
+            .heightIn(min = 48.dp)
+            .background(rowBg)
+            .semantics { contentDescription = rowAccessibilityDesc }
+            .clickable(onClick = onClick)
             .testTag(if (isToday) "monthly_row_today" else "monthly_row_${day.date}"),
     ) {
         // Left indicator bar for Today (emerald) or Friday Jumu'ah (warm gold)
@@ -880,7 +950,7 @@ private fun ZeroScrollMonthlyRow(
             // Single Combined Date + Day column (no duplicate Fri column!)
             Row(
                 modifier = Modifier
-                    .weight(1.22f)
+                    .weight(1.28f)
                     .padding(start = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -895,6 +965,7 @@ private fun ZeroScrollMonthlyRow(
                         else -> colors.foreground
                     },
                     maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = weekday,
@@ -906,6 +977,7 @@ private fun ZeroScrollMonthlyRow(
                         else -> colors.mutedForeground
                     },
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -924,6 +996,7 @@ private fun ZeroScrollMonthlyRow(
                     },
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f),
                 )
             }

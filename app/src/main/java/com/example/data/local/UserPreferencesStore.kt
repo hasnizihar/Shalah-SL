@@ -33,15 +33,17 @@ class UserPreferencesStore(private val context: Context) {
         val IS_GPS_RESOLVED = booleanPreferencesKey("is_gps_resolved")
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val THEME_MODE = stringPreferencesKey("theme_mode")
-        val SHOW_HIJRI_DATE = booleanPreferencesKey("show_hijri_date")
-        val HIJRI_OFFSET_DAYS = intPreferencesKey("hijri_offset_days")
         val HAS_PROMPTED_INITIAL_GPS = booleanPreferencesKey("has_prompted_initial_gps")
         val NOTIF_MASTER = booleanPreferencesKey("notif_master_enabled")
         val NOTIF_SLOTS = stringSetPreferencesKey("notif_enabled_slots")
         val NOTIF_PRE_ALERT_MIN = intPreferencesKey("notif_pre_alert_minutes")
         val NOTIF_SOUND = stringPreferencesKey("notif_sound_style")
+        val POST_ISHA_REMINDER_ENABLED = booleanPreferencesKey("post_isha_reminder_enabled")
+        val POST_ISHA_REMINDER_DELAY_MIN = intPreferencesKey("post_isha_reminder_delay_minutes")
+        val LAST_POST_ISHA_NOTIFIED_DATE = stringPreferencesKey("last_post_isha_notified_date")
         val RATE_LIMIT_BACKOFF_UNTIL = longPreferencesKey("rate_limit_backoff_until_ms")
         val SCHEDULED_ALARM_CODES = stringSetPreferencesKey("scheduled_alarm_request_codes")
+        val SCHEDULED_REMINDER_CODES = stringSetPreferencesKey("scheduled_post_isha_reminder_codes")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         val DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         val NOTIFIED_UPDATE_VERSION_CODE = intPreferencesKey("notified_update_version_code")
@@ -71,14 +73,16 @@ class UserPreferencesStore(private val context: Context) {
             isGpsResolved = prefs[Keys.IS_GPS_RESOLVED] ?: false,
             timeFormat = TimeFormat.fromWire(prefs[Keys.TIME_FORMAT]),
             themeMode = ThemeMode.fromWire(prefs[Keys.THEME_MODE]),
-            showHijriDate = prefs[Keys.SHOW_HIJRI_DATE] ?: true,
-            hijriOffsetDays = (prefs[Keys.HIJRI_OFFSET_DAYS] ?: 0).coerceIn(-1, 1),
             hasPromptedInitialGps = prefs[Keys.HAS_PROMPTED_INITIAL_GPS] ?: false,
             notificationPrefs = NotificationPrefs(
                 masterEnabled = prefs[Keys.NOTIF_MASTER] ?: false,
                 enabledSlots = enabledSlots,
                 preAlertMinutes = prefs[Keys.NOTIF_PRE_ALERT_MIN] ?: 0,
                 soundStyle = NotificationSoundStyle.fromWire(prefs[Keys.NOTIF_SOUND]),
+                postIshaReminderEnabled = prefs[Keys.POST_ISHA_REMINDER_ENABLED] ?: false,
+                postIshaReminderDelayMinutes = NotificationPrefs.normalizePostIshaDelay(
+                    prefs[Keys.POST_ISHA_REMINDER_DELAY_MIN] ?: NotificationPrefs.DEFAULT_POST_ISHA_DELAY_MINUTES,
+                ),
             ),
             rateLimitBackoffUntilMs = prefs[Keys.RATE_LIMIT_BACKOFF_UNTIL] ?: 0L,
         )
@@ -122,14 +126,6 @@ class UserPreferencesStore(private val context: Context) {
         context.salahSlDataStore.edit { it[Keys.THEME_MODE] = mode.wireValue }
     }
 
-    suspend fun setShowHijriDate(enabled: Boolean) {
-        context.salahSlDataStore.edit { it[Keys.SHOW_HIJRI_DATE] = enabled }
-    }
-
-    suspend fun setHijriOffsetDays(offsetDays: Int) {
-        context.salahSlDataStore.edit { it[Keys.HIJRI_OFFSET_DAYS] = offsetDays.coerceIn(-1, 1) }
-    }
-
     suspend fun markInitialGpsPrompted() {
         context.salahSlDataStore.edit { it[Keys.HAS_PROMPTED_INITIAL_GPS] = true }
     }
@@ -145,6 +141,9 @@ class UserPreferencesStore(private val context: Context) {
                 .toSet()
             prefs[Keys.NOTIF_PRE_ALERT_MIN] = updated.preAlertMinutes
             prefs[Keys.NOTIF_SOUND] = updated.soundStyle.wireValue
+            prefs[Keys.POST_ISHA_REMINDER_ENABLED] = updated.postIshaReminderEnabled
+            prefs[Keys.POST_ISHA_REMINDER_DELAY_MIN] =
+                NotificationPrefs.normalizePostIshaDelay(updated.postIshaReminderDelayMinutes)
         }
     }
 
@@ -160,6 +159,28 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun setScheduledAlarmCodes(codes: Set<Int>) {
         context.salahSlDataStore.edit { prefs ->
             prefs[Keys.SCHEDULED_ALARM_CODES] = codes.map { it.toString() }.toSet()
+        }
+    }
+
+    suspend fun getScheduledReminderCodes(): Set<Int> {
+        val raw = context.salahSlDataStore.data.first()[Keys.SCHEDULED_REMINDER_CODES] ?: emptySet()
+        return raw.mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    suspend fun setScheduledReminderCodes(codes: Set<Int>) {
+        context.salahSlDataStore.edit { prefs ->
+            prefs[Keys.SCHEDULED_REMINDER_CODES] = codes.map { it.toString() }.toSet()
+        }
+    }
+
+    suspend fun getLastPostIshaNotifiedDate(): String? {
+        return context.salahSlDataStore.data.first()[Keys.LAST_POST_ISHA_NOTIFIED_DATE]
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun markPostIshaNotifiedDate(date: String) {
+        context.salahSlDataStore.edit { prefs ->
+            prefs[Keys.LAST_POST_ISHA_NOTIFIED_DATE] = date
         }
     }
 
@@ -205,6 +226,10 @@ class UserPreferencesStore(private val context: Context) {
                 enabledSlots = enabledSlots,
                 preAlertMinutes = prefs[Keys.NOTIF_PRE_ALERT_MIN] ?: 0,
                 soundStyle = NotificationSoundStyle.fromWire(prefs[Keys.NOTIF_SOUND]),
+                postIshaReminderEnabled = prefs[Keys.POST_ISHA_REMINDER_ENABLED] ?: false,
+                postIshaReminderDelayMinutes = NotificationPrefs.normalizePostIshaDelay(
+                    prefs[Keys.POST_ISHA_REMINDER_DELAY_MIN] ?: NotificationPrefs.DEFAULT_POST_ISHA_DELAY_MINUTES,
+                ),
             ),
         )
     }

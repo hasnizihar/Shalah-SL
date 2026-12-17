@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
 import com.example.SalahSlApplication
+import com.example.core.notifications.PrayerNotificationScheduler
 import com.example.domain.model.PrayerSlot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,13 +43,7 @@ class SalahSlWidgetProvider : AppWidgetProvider() {
             val pendingResult = goAsync()
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
-                    val manager = AppWidgetManager.getInstance(context)
-                    val ids = manager.getAppWidgetIds(
-                        ComponentName(context, SalahSlWidgetProvider::class.java),
-                    )
-                    if (ids.isNotEmpty()) {
-                        SalahSlWidgetUpdater.renderWidgets(context, manager, ids)
-                    }
+                    SalahSlWidgetUpdater.updateAllSuspend(context)
                 } finally {
                     pendingResult.finish()
                 }
@@ -77,11 +72,14 @@ object SalahSlWidgetUpdater {
     suspend fun updateAllSuspend(context: Context) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
-        val ids = manager.getAppWidgetIds(
+
+        val mainIds = manager.getAppWidgetIds(
             ComponentName(appContext, SalahSlWidgetProvider::class.java),
         )
-        if (ids.isEmpty()) return
-        renderWidgets(appContext, manager, ids)
+        if (mainIds.isEmpty()) return
+
+        val snapshot = buildSnapshot(appContext) ?: return
+        applyMainWidgetViews(appContext, manager, mainIds, snapshot)
     }
 
     fun isPinSupported(context: Context): Boolean {
@@ -105,7 +103,13 @@ object SalahSlWidgetUpdater {
         manager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        val app = context.applicationContext as? SalahSlApplication ?: return
+        if (appWidgetIds.isEmpty()) return
+        val snapshot = buildSnapshot(context) ?: return
+        applyMainWidgetViews(context, manager, appWidgetIds, snapshot)
+    }
+
+    private suspend fun buildSnapshot(context: Context): SalahSlWidgetSnapshot? {
+        val app = context.applicationContext as? SalahSlApplication ?: return null
         val container = app.container
         val prefs = container.prefsStore.getUserPrefsOnce()
         val now = container.timeEngine.getSriLankaNow()
@@ -114,37 +118,38 @@ object SalahSlWidgetUpdater {
 
         val todaySchedule = container.repository.getDayPerpetualOnce(prefs.slug, todayDate)
         val tomorrowSchedule = container.repository.getDayPerpetualOnce(prefs.slug, tomorrowDate)
+        val allPrayerLogs = container.repository.getAllPrayerLogsOnce()
+        val trackingStartDate = container.repository.getTrackingStartDateOnce()
+        val todayKey = container.timeEngine.dateStr(todayDate)
+        val isTodayAllPrayed = PrayerSlot.obligatoryEntries.all { slot ->
+            allPrayerLogs.any { it.date == todayKey && it.slot == slot && it.status.isPrayed }
+        }
 
-        val snapshot = SalahSlWidgetSnapshotBuilder(container.timeEngine, container.formatter).build(
+        return SalahSlWidgetSnapshotBuilder(container.timeEngine, container.formatter).build(
             prefs = prefs,
             todaySchedule = todaySchedule,
             tomorrowSchedule = tomorrowSchedule,
             now = now,
+            isTodayAllPrayed = isTodayAllPrayed,
+            allPrayerLogs = allPrayerLogs,
+            trackingStartDate = trackingStartDate,
         )
+    }
 
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openAppPi = PendingIntent.getActivity(
-            context,
-            5001,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val refreshIntent = Intent(context, SalahSlWidgetProvider::class.java).apply {
-            action = SalahSlWidgetProvider.ACTION_WIDGET_REFRESH
-        }
-        val refreshPi = PendingIntent.getBroadcast(
-            context,
-            5002,
-            refreshIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+    private fun applyMainWidgetViews(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        snapshot: SalahSlWidgetSnapshot,
+    ) {
+        val openAppPi = buildOpenAppPendingIntent(context, requestCode = 5001, openTrackerTab = false)
+        val openTrackerPi = buildOpenAppPendingIntent(context, requestCode = 5003, openTrackerTab = true)
+        val refreshPi = buildRefreshPendingIntent(context, SalahSlWidgetProvider::class.java, requestCode = 5002)
 
         for (widgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.widget_salahsl_today)
             views.setOnClickPendingIntent(R.id.widget_root, openAppPi)
+            views.setOnClickPendingIntent(R.id.widget_streak_section, openTrackerPi)
             views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshPi)
 
             views.setTextViewText(R.id.widget_location, snapshot.locationLabel)
@@ -154,7 +159,10 @@ object SalahSlWidgetUpdater {
             views.setTextViewText(R.id.widget_next_time, snapshot.heroTime)
             views.setTextViewText(R.id.widget_next_remaining, snapshot.heroRemaining)
             views.setProgressBar(R.id.widget_window_progress, 100, snapshot.windowProgressPercent, false)
-            views.setTextViewText(R.id.widget_hijri_footer, snapshot.hijriFooterLabel)
+
+            views.setTextViewText(R.id.widget_streak_summary, snapshot.streakSummaryLabel)
+            views.setTextViewText(R.id.widget_monthly_progress_label, snapshot.monthlyProgressLabel)
+            views.setProgressBar(R.id.widget_monthly_progress, 100, snapshot.monthlyCompletionPercent, false)
 
             snapshot.slots.forEach { item ->
                 val ids = slotViewIds(item.slot) ?: return@forEach
@@ -162,7 +170,7 @@ object SalahSlWidgetUpdater {
                 views.setInt(
                     ids.containerId,
                     "setBackgroundResource",
-                    if (item.isActive) R.drawable.widget_bg_slot_active else R.drawable.widget_bg_slot_default,
+                    if (item.isActive) R.drawable.widget_bg_slot_active else 0,
                 )
                 val labelColor = when {
                     item.isActive -> COLOR_ACCENT
@@ -180,6 +188,41 @@ object SalahSlWidgetUpdater {
 
             manager.updateAppWidget(widgetId, views)
         }
+    }
+
+    private fun buildOpenAppPendingIntent(
+        context: Context,
+        requestCode: Int,
+        openTrackerTab: Boolean,
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (openTrackerTab) {
+                putExtra(PrayerNotificationScheduler.EXTRA_OPEN_TRACKER_TAB, true)
+            }
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildRefreshPendingIntent(
+        context: Context,
+        receiverClass: Class<out AppWidgetProvider>,
+        requestCode: Int,
+    ): PendingIntent {
+        val intent = Intent(context, receiverClass).apply {
+            action = SalahSlWidgetProvider.ACTION_WIDGET_REFRESH
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private data class SlotViewIds(

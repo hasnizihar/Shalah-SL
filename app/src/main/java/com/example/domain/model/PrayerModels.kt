@@ -43,8 +43,8 @@ enum class ThemeMode(val wireValue: String, val label: String) {
 }
 
 enum class NotificationSoundStyle(val wireValue: String, val label: String) {
-    DEFAULT("default", "Default"),
-    ATHAN("athan", "Athan"),
+    DEFAULT("default", "Default Tone"),
+    ATHAN("athan", "Adhan"),
     SILENT("silent", "Silent");
 
     companion object {
@@ -52,6 +52,39 @@ enum class NotificationSoundStyle(val wireValue: String, val label: String) {
             entries.firstOrNull { it.wireValue == value } ?: DEFAULT
     }
 }
+
+enum class PrayerLogStatus(
+    val wireValue: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    ON_TIME("on_time", "On Time (Jamath)", "Jamath"),
+    LATE("late", "Late (Qaza)", "Qaza"),
+    MISSED("missed", "Missed", "Missed");
+
+    val isPrayed: Boolean
+        get() = this == ON_TIME || this == LATE
+
+    companion object {
+        fun fromWire(value: String?): PrayerLogStatus? =
+            entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) }
+    }
+}
+
+enum class DerivedPrayerSlotState {
+    UPCOMING,
+    UNLOGGED,
+    ON_TIME,
+    LATE,
+    MISSED,
+}
+
+data class PrayerLogEntry(
+    val date: String, // YYYY-MM-DD
+    val slot: PrayerSlot,
+    val status: PrayerLogStatus,
+    val updatedAtEpochMs: Long = 0L,
+)
 
 data class DailyPrayerTimes(
     val slug: String,
@@ -156,11 +189,24 @@ data class NotificationPrefs(
     ),
     val preAlertMinutes: Int = 0, // 0, 5, 15, 30
     val soundStyle: NotificationSoundStyle = NotificationSoundStyle.DEFAULT,
+    val postIshaReminderEnabled: Boolean = false,
+    val postIshaReminderDelayMinutes: Int = DEFAULT_POST_ISHA_DELAY_MINUTES,
 ) {
     val activeObligatorySlots: Set<PrayerSlot>
         get() = enabledSlots.filterTo(mutableSetOf()) { it.isObligatory }
 
+    val hasAnyAlarmFeatureEnabled: Boolean
+        get() = (masterEnabled && activeObligatorySlots.isNotEmpty()) || postIshaReminderEnabled
+
     fun isSlotEnabled(slot: PrayerSlot): Boolean = masterEnabled && slot.isObligatory && slot in enabledSlots
+
+    companion object {
+        const val DEFAULT_POST_ISHA_DELAY_MINUTES = 30
+        val SUPPORTED_POST_ISHA_DELAYS = listOf(15, 30, 45, 60)
+
+        fun normalizePostIshaDelay(minutes: Int): Int =
+            if (minutes in SUPPORTED_POST_ISHA_DELAYS) minutes else DEFAULT_POST_ISHA_DELAY_MINUTES
+    }
 }
 
 data class UserPrefs(
@@ -171,8 +217,6 @@ data class UserPrefs(
     val isGpsResolved: Boolean = false,
     val timeFormat: TimeFormat = TimeFormat.H12,
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val showHijriDate: Boolean = true,
-    val hijriOffsetDays: Int = 0, // -1, 0, +1
     val hasPromptedInitialGps: Boolean = false,
     val notificationPrefs: NotificationPrefs = NotificationPrefs(),
     val rateLimitBackoffUntilMs: Long = 0L,

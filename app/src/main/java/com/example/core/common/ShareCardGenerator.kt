@@ -31,7 +31,6 @@ object ShareCardGenerator {
         districtBadge: String?,
         schedule: DailyPrayerTimes,
         format: TimeFormat,
-        hijriDateLabel: String?,
         formatter: PrayerFormatter,
     ) {
         val fallbackText = formatter.formatDailyPrayerTimesText(
@@ -39,7 +38,6 @@ object ShareCardGenerator {
             districtBadge = districtBadge,
             schedule = schedule,
             format = format,
-            hijriDateLabel = hijriDateLabel,
         )
 
         val imageUri = runCatching {
@@ -49,7 +47,6 @@ object ShareCardGenerator {
                 districtBadge = districtBadge,
                 schedule = schedule,
                 format = format,
-                hijriDateLabel = hijriDateLabel,
                 formatter = formatter,
             )
         }.getOrNull()
@@ -83,7 +80,6 @@ object ShareCardGenerator {
         districtBadge: String?,
         schedule: DailyPrayerTimes,
         format: TimeFormat,
-        hijriDateLabel: String?,
         formatter: PrayerFormatter,
     ): Uri {
         val size = 1080
@@ -132,7 +128,7 @@ object ShareCardGenerator {
         }
         canvas.drawText("SALAHSL · SRI LANKA", 124f, 108f, badgeTextPaint)
 
-        // 4. Title-cased District Name + Gregorian & Hijri Date
+        // 4. Title-cased District Name + Gregorian Date
         val cleanLocation = normalizeLocationTitle(locationName)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#F3F6F4")
@@ -142,11 +138,7 @@ object ShareCardGenerator {
         canvas.drawText(cleanLocation, 72f, 206f, titlePaint)
 
         val parsedDate = schedule.localDateOrNull()
-        val gregorianLabel = parsedDate?.let { formatter.formatFullDate(it) } ?: schedule.date
-        val subtitle = listOfNotNull(
-            gregorianLabel,
-            hijriDateLabel?.takeIf { it.isNotBlank() },
-        ).joinToString("  ·  ")
+        val subtitle = parsedDate?.let { formatter.formatFullDate(it) } ?: schedule.date
 
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#93A19B")

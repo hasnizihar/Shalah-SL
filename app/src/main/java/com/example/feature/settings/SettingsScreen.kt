@@ -35,11 +35,14 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,15 +54,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -73,24 +81,21 @@ import com.example.core.designsystem.SalahSlMonoStyles
 import com.example.core.designsystem.SalahSlTheme
 import com.example.domain.model.AppUpdateStatus
 import com.example.domain.model.AppUpdateUiState
+import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.NotificationSoundStyle
 import com.example.domain.model.PrayerSlot
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimeFormat
 import com.example.feature.SettingsUiState
-import java.time.LocalDate
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     currentYear: Int,
-    todayDate: LocalDate = LocalDate.now(),
     formatter: PrayerFormatter,
     onSetTimeFormat: (TimeFormat) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
-    onSetShowHijriDate: (Boolean) -> Unit = {},
-    onSetHijriOffsetDays: (Int) -> Unit = {},
     onToggleMasterNotifications: (Boolean) -> Unit,
     onTogglePrayerSlot: (PrayerSlot, Boolean) -> Unit,
     onSetPreAlertMinutes: (Int) -> Unit,
@@ -108,11 +113,15 @@ fun SettingsScreen(
     onOpenUpdateSheet: () -> Unit = {},
     canPinWidget: Boolean = false,
     onPinWidget: () -> Unit = {},
+    onTogglePostIshaReminder: (Boolean) -> Unit = {},
+    onSetPostIshaDelayMinutes: (Int) -> Unit = {},
+    onClearPrayerHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
     val haptics = LocalHapticFeedback.current
     val notif = state.userPrefs.notificationPrefs
+    var showClearHistoryDialog by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -125,7 +134,7 @@ fun SettingsScreen(
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .widthIn(max = 1040.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = horizontalPadding, vertical = 14.dp),
@@ -139,12 +148,12 @@ fun SettingsScreen(
 
             val primarySettingsColumn: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // 1. Display Section (Time Format + Appearance + Hijri Date)
+                    // 1. Display Section (Time Format + Appearance)
                     SettingsSectionCard(title = stringResource(R.string.settings_display_section)) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Time format",
+                                    text = stringResource(R.string.settings_time_format_label),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.foreground,
                                 )
@@ -164,7 +173,7 @@ fun SettingsScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Appearance",
+                                    text = stringResource(R.string.settings_appearance_label),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.foreground,
                                 )
@@ -178,82 +187,6 @@ fun SettingsScreen(
                                     },
                                     tagPrefix = "settings_theme",
                                 )
-                            }
-
-                            HorizontalDivider(color = colors.border, thickness = 0.75.dp)
-
-                            // Hijri Calendar Toggle + ±1 Day Moon-Sighting Offset
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Hijri calendar date",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.foreground,
-                                        )
-                                        if (state.userPrefs.showHijriDate) {
-                                            val preview = formatter.formatHijriDate(
-                                                date = todayDate,
-                                                offsetDays = state.userPrefs.hijriOffsetDays,
-                                                includeYear = true,
-                                            )
-                                            if (preview.isNotBlank()) {
-                                                Text(
-                                                    text = preview,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = colors.accent,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    SlimSwitch(
-                                        checked = state.userPrefs.showHijriDate,
-                                        onCheckedChange = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSetShowHijriDate(it)
-                                        },
-                                        tag = "hijri_date_switch",
-                                    )
-                                }
-
-                                if (state.userPrefs.showHijriDate) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Offset",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.mutedForeground,
-                                        )
-                                        Box(modifier = Modifier.width(168.dp)) {
-                                            SegmentedOptionRow(
-                                                options = listOf(-1, 0, 1),
-                                                selected = state.userPrefs.hijriOffsetDays,
-                                                labelProvider = { d ->
-                                                    when {
-                                                        d < 0 -> "-1d"
-                                                        d > 0 -> "+1d"
-                                                        else -> "0"
-                                                    }
-                                                },
-                                                onSelect = {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onSetHijriOffsetDays(it)
-                                                },
-                                                tagPrefix = "hijri_offset",
-                                                compact = true,
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -270,13 +203,16 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Local prayer notifications",
+                                        text = stringResource(R.string.settings_prayer_notifications_label),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = colors.foreground,
                                     )
                                     if (notif.masterEnabled) {
                                         Text(
-                                            text = "${notif.activeObligatorySlots.size} of 5 active",
+                                            text = stringResource(
+                                                R.string.settings_active_prayers_count,
+                                                notif.activeObligatorySlots.size,
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.accent,
                                         )
@@ -299,6 +235,7 @@ fun SettingsScreen(
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable(onClick = onOpenExactAlarmSettings)
                                             .testTag("exact_alarm_banner"),
@@ -337,6 +274,8 @@ fun SettingsScreen(
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.warningText,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -354,7 +293,7 @@ fun SettingsScreen(
                                 // 5 Obligatory Prayer Chip Grid (3 + 2 balanced rows)
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "Enabled prayers",
+                                        text = stringResource(R.string.settings_enabled_prayers_label),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = colors.foreground,
                                     )
@@ -397,7 +336,7 @@ fun SettingsScreen(
                                             modifier = Modifier.size(15.dp),
                                         )
                                         Text(
-                                            text = "Alert timing",
+                                            text = stringResource(R.string.settings_alert_timing_label),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.foreground,
                                         )
@@ -408,10 +347,15 @@ fun SettingsScreen(
                                     ) {
                                         listOf(0, 5, 15, 30).forEach { mins ->
                                             val selected = notif.preAlertMinutes == mins
-                                            val label = if (mins == 0) "At prayer time" else "$mins min before"
+                                            val label = if (mins == 0) {
+                                                stringResource(R.string.notif_timing_at_prayer_time)
+                                            } else {
+                                                stringResource(R.string.notif_timing_pre_alert, mins)
+                                            }
                                             Surface(
                                                 modifier = Modifier
-                                                    .heightIn(min = 38.dp)
+                                                    .minimumInteractiveComponentSize()
+                                                    .heightIn(min = 48.dp)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .clickable {
                                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -443,7 +387,7 @@ fun SettingsScreen(
                                 // Sound Style
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = "Sound style",
+                                        text = stringResource(R.string.settings_alert_sound_label),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = colors.foreground,
                                     )
@@ -463,7 +407,7 @@ fun SettingsScreen(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 46.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -503,6 +447,141 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    // 2b. Daily Tracker Post-Isha Reminder Section (Independent of Athan master toggle)
+                    SettingsSectionCard(title = stringResource(R.string.settings_tracker_reminder_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NightsStay,
+                                        contentDescription = null,
+                                        tint = if (notif.postIshaReminderEnabled) colors.accent else colors.mutedForeground,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.settings_remind_after_isha_label),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.foreground,
+                                        )
+                                        if (notif.postIshaReminderEnabled) {
+                                            val previewSuffix = state.postIshaPreviewTime?.let { " · today ~$it" }.orEmpty()
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.settings_post_isha_active_summary,
+                                                    notif.postIshaReminderDelayMinutes,
+                                                    previewSuffix,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.accent,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                SlimSwitch(
+                                    checked = notif.postIshaReminderEnabled,
+                                    onCheckedChange = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onTogglePostIshaReminder(it)
+                                    },
+                                    tag = "post_isha_reminder_switch",
+                                )
+                            }
+
+                            if (notif.postIshaReminderEnabled) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !state.canScheduleExactAlarms) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(onClick = onOpenExactAlarmSettings),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.warningFill,
+                                        border = BorderStroke(1.dp, colors.warningBorder),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "Allow Exact Alarms for consistent evening timing",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.warningText,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = "Allow",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.warningText,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(start = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = colors.border, thickness = 0.75.dp)
+
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_post_isha_delay_label),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.foreground,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        NotificationPrefs.SUPPORTED_POST_ISHA_DELAYS.forEach { mins ->
+                                            val selected = notif.postIshaReminderDelayMinutes == mins
+                                            Surface(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSetPostIshaDelayMinutes(mins)
+                                                    }
+                                                    .testTag("post_isha_delay_$mins"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (selected) colors.accentFill else colors.secondary,
+                                                border = if (selected) BorderStroke(1.dp, colors.accentBorder) else null,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.settings_post_isha_delay_option, mins),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (selected) colors.accent else colors.foreground,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -526,12 +605,21 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.foreground,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp)
+                                            .testTag("offline_location_name_text"),
                                     )
                                     state.offlineSummary?.lastSyncedAtMs?.let { ts ->
                                         Text(
                                             text = formatter.formatRelativeSyncAge(ts),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.accent,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.testTag("offline_sync_age_text"),
                                         )
                                     }
                                 }
@@ -637,7 +725,7 @@ fun SettingsScreen(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 46.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -675,7 +763,57 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 3c. App Updates Section
+                    // 3c. Privacy & Data (Private Offline Prayer History + Confirmed Clear)
+                    SettingsSectionCard(title = stringResource(R.string.settings_privacy_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showClearHistoryDialog = true
+                                    }
+                                    .testTag("clear_prayer_history_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.error.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = colors.error,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_clear_prayer_history),
+                                        color = colors.error,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+
+                            state.historyClearedFeedback?.let { feedback ->
+                                Text(
+                                    text = feedback,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.accent,
+                                    modifier = Modifier.testTag("history_cleared_feedback"),
+                                )
+                            }
+                        }
+                    }
+
+                    // 3d. App Updates Section
                     Box(modifier = Modifier.testTag("app_updates_card")) {
                         SettingsSectionCard(title = stringResource(R.string.settings_updates_section)) {
                             AppUpdatesSectionContent(
@@ -803,29 +941,74 @@ fun SettingsScreen(
             }
 
             // Minimalist App Version Note
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 14.dp)
                     .testTag("app_version_note"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}",
                     style = SalahSlMonoStyles.LiveClock,
                     color = colors.mutedForeground.copy(alpha = 0.75f),
                 )
-                Text(
-                    text = "Annual ACJU Timetable · All Years",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.mutedForeground.copy(alpha = 0.48f),
-                )
             }
         }
     }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = colors.popover,
+            titleContentColor = colors.foreground,
+            textContentColor = colors.mutedForeground,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_clear_history_dialog_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_clear_history_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearPrayerHistory()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_clear_prayer_history_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_clear_history_confirm),
+                        color = colors.error,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearHistoryDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        color = colors.foreground,
+                    )
+                }
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppUpdatesSectionContent(
     updateState: AppUpdateUiState,
@@ -896,13 +1079,15 @@ private fun AppUpdatesSectionContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Current version row
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(end = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
@@ -911,19 +1096,17 @@ private fun AppUpdatesSectionContent(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.foreground,
                 )
-                Text(
-                    text = if (updateState.lastCheckedAtMs > 0L) {
-                        "Checked ${formatter.formatRelativeSyncAge(updateState.lastCheckedAtMs)}"
-                    } else {
-                        "GitHub Releases · SHA-256 verified"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedForeground,
-                )
+                if (updateState.lastCheckedAtMs > 0L) {
+                    Text(
+                        text = "Checked ${formatter.formatRelativeSyncAge(updateState.lastCheckedAtMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedForeground,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .background(badgeBg, CircleShape)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
@@ -933,6 +1116,7 @@ private fun AppUpdatesSectionContent(
                     fontWeight = FontWeight.Medium,
                     color = badgeFg,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1068,7 +1252,8 @@ private fun PrayerToggleChip(
 
     Surface(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
@@ -1127,6 +1312,7 @@ private fun SettingsSectionCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SegmentedOptionRow(
     options: List<T>,
@@ -1135,16 +1321,20 @@ private fun <T> SegmentedOptionRow(
     onSelect: (T) -> Unit,
     tagPrefix: String,
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val colors = SalahSlTheme.colors
-    Row(
-        modifier = Modifier
+    val fontScale = LocalDensity.current.fontScale
+
+    BoxWithConstraints(
+        modifier = modifier
             .fillMaxWidth()
             .background(colors.secondary, RoundedCornerShape(10.dp))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        options.forEachIndexed { idx, option ->
+        val wrapItems = (options.size >= 3 && maxWidth < 250.dp) || fontScale > 1.45f
+
+        val optionChip: @Composable (Int, T, Modifier) -> Unit = { idx, option, itemMod ->
             val isSelected = option == selected
             val pillBg by animateColorAsState(
                 targetValue = if (isSelected) colors.accentFill else Color.Transparent,
@@ -1157,9 +1347,9 @@ private fun <T> SegmentedOptionRow(
                 label = "seg_fg",
             )
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = if (compact) 34.dp else 40.dp)
+                modifier = itemMod
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(pillBg)
                     .then(
@@ -1170,7 +1360,7 @@ private fun <T> SegmentedOptionRow(
                         },
                     )
                     .clickable { onSelect(option) }
-                    .padding(horizontal = 6.dp)
+                    .padding(horizontal = if (compact) 6.dp else 8.dp)
                     .testTag("${tagPrefix}_$idx"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1182,6 +1372,27 @@ private fun <T> SegmentedOptionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+
+        if (wrapItems) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                options.forEachIndexed { idx, option ->
+                    optionChip(idx, option, Modifier.widthIn(min = 76.dp))
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                options.forEachIndexed { idx, option ->
+                    optionChip(idx, option, Modifier.weight(1f))
+                }
             }
         }
     }

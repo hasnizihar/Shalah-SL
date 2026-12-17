@@ -6,6 +6,10 @@ import androidx.room.PrimaryKey
 import com.example.domain.model.AcjuLocation
 import com.example.domain.model.DailyPrayerTimes
 import com.example.domain.model.MonthSyncMetadata
+import com.example.domain.model.PrayerLogEntry
+import com.example.domain.model.PrayerLogStatus
+import com.example.domain.model.PrayerSlot
+import java.time.LocalDate
 
 @Entity(tableName = "acju_locations")
 data class AcjuLocationEntity(
@@ -116,5 +120,51 @@ data class MonthSyncMetadataEntity(
             isComplete = meta.isComplete,
             lastSyncedAt = meta.lastSyncedAt,
         )
+    }
+}
+
+@Entity(
+    tableName = "prayer_logs",
+    primaryKeys = ["date", "prayerKey"],
+    indices = [Index(value = ["date"])],
+)
+data class PrayerLogEntity(
+    val date: String,
+    val prayerKey: String,
+    val status: String,
+    val updatedAtEpochMs: Long,
+) {
+    fun toDomain(): PrayerLogEntry? {
+        val slot = PrayerSlot.fromKey(prayerKey)?.takeIf { it.isObligatory } ?: return null
+        val parsedStatus = PrayerLogStatus.fromWire(status) ?: return null
+        return PrayerLogEntry(
+            date = date,
+            slot = slot,
+            status = parsedStatus,
+            updatedAtEpochMs = updatedAtEpochMs,
+        )
+    }
+
+    companion object {
+        fun fromDomain(entry: PrayerLogEntry): PrayerLogEntity = PrayerLogEntity(
+            date = entry.date,
+            prayerKey = entry.slot.key,
+            status = entry.status.wireValue,
+            updatedAtEpochMs = entry.updatedAtEpochMs,
+        )
+    }
+}
+
+@Entity(tableName = "tracker_metadata")
+data class TrackerMetadataEntity(
+    @PrimaryKey val id: Int = SINGLETON_ID,
+    val trackingStartDate: String?,
+    val updatedAtEpochMs: Long,
+) {
+    fun toDomainDate(): LocalDate? =
+        trackingStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    companion object {
+        const val SINGLETON_ID = 1
     }
 }

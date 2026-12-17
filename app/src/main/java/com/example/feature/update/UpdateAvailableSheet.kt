@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,7 +64,7 @@ import com.example.domain.model.AppUpdateUiState
 import com.example.domain.model.RemoteVersionManifest
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun UpdateAvailableSheet(
     state: AppUpdateUiState,
@@ -112,6 +114,7 @@ fun UpdateAvailableSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = if (canDismiss) 8.dp else 20.dp, bottom = 22.dp)
                 .testTag("update_sheet"),
@@ -144,19 +147,21 @@ fun UpdateAvailableSheet(
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.update_sheet_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.foreground,
+                                modifier = Modifier.align(Alignment.CenterVertically),
                             )
                             if (mandatory) {
                                 Box(
                                     modifier = Modifier
+                                        .align(Alignment.CenterVertically)
                                         .background(colors.warningFill, CircleShape)
                                         .border(0.75.dp, colors.warningBorder, CircleShape)
                                         .padding(horizontal = 7.dp, vertical = 1.dp),
@@ -203,14 +208,15 @@ fun UpdateAvailableSheet(
                 color = colors.card,
                 border = BorderStroke(0.75.dp, colors.border),
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -251,6 +257,7 @@ fun UpdateAvailableSheet(
                             text = manifest.releaseDate,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.mutedForeground,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                 }
@@ -268,10 +275,7 @@ fun UpdateAvailableSheet(
                     listOf("Reliability, notification accuracy, and stability improvements.")
                 }
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 172.dp)
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     notes.forEach { note ->

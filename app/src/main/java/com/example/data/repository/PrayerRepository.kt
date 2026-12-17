@@ -6,6 +6,7 @@ import com.example.data.local.dao.SalahSlDao
 import com.example.data.local.entities.AcjuLocationEntity
 import com.example.data.local.entities.DailyPrayerTimesEntity
 import com.example.data.local.entities.MonthSyncMetadataEntity
+import com.example.data.local.entities.PrayerLogEntity
 import com.example.data.remote.api.SalahSlApiService
 import com.example.data.remote.dto.ApiResult
 import com.example.data.remote.dto.ParsedSchedulePayload
@@ -18,6 +19,9 @@ import com.example.domain.model.DefaultAcjuRegions
 import com.example.domain.model.LocationResolution
 import com.example.domain.model.MonthSyncMetadata
 import com.example.domain.model.OfflineStorageSummary
+import com.example.domain.model.PrayerLogEntry
+import com.example.domain.model.PrayerLogStatus
+import com.example.domain.model.PrayerSlot
 import com.example.domain.model.UserPrefs
 import com.example.domain.model.YearSyncResult
 import com.example.domain.usecase.DailyScheduleValidator
@@ -116,6 +120,64 @@ class PrayerRepository(
                 PerpetualScheduleProjector.resolveDayForDate(monthRows, targetDate)
             }
         }
+
+    // --- Private On-Device Prayer Tracker Operations ---
+
+    fun observeAllPrayerLogs(): Flow<List<PrayerLogEntry>> =
+        dao.observeAllPrayerLogs().map { entities -> entities.mapNotNull { it.toDomain() } }
+
+    fun observePrayerLogsForDate(date: String): Flow<List<PrayerLogEntry>> =
+        dao.observePrayerLogsForDate(date).map { entities -> entities.mapNotNull { it.toDomain() } }
+
+    fun observePrayerLogsInRange(fromDate: String, toDate: String): Flow<List<PrayerLogEntry>> =
+        dao.observePrayerLogsInRange(fromDate, toDate).map { entities -> entities.mapNotNull { it.toDomain() } }
+
+    fun observeTrackingStartDate(): Flow<LocalDate?> =
+        dao.observeTrackerMetadata().map { it?.toDomainDate() }
+
+    suspend fun getTrackingStartDateOnce(): LocalDate? = withContext(Dispatchers.IO) {
+        dao.getTrackerMetadataOnce()?.toDomainDate()
+    }
+
+    suspend fun getAllPrayerLogsOnce(): List<PrayerLogEntry> =
+        withContext(Dispatchers.IO) {
+            dao.getAllPrayerLogsOnce().mapNotNull { it.toDomain() }
+        }
+
+    suspend fun getPrayerLogsForDateOnce(date: String): List<PrayerLogEntry> =
+        withContext(Dispatchers.IO) {
+            dao.getPrayerLogsForDateOnce(date).mapNotNull { it.toDomain() }
+        }
+
+    suspend fun getLoggedCountForDateOnce(date: String): Int =
+        withContext(Dispatchers.IO) {
+            dao.getLoggedCountForDateOnce(date)
+        }
+
+    suspend fun setPrayerLogStatus(
+        date: LocalDate,
+        slot: PrayerSlot,
+        status: PrayerLogStatus?,
+    ) = withContext(Dispatchers.IO) {
+        if (!slot.isObligatory) return@withContext
+        if (date.isAfter(timeEngine.todayDate())) return@withContext
+        val dateStr = timeEngine.dateStr(date)
+        if (status == null) {
+            // Deleting an individual prayer record must never move trackingStartDate forward.
+            dao.deletePrayerLog(dateStr, slot.key)
+        } else {
+            dao.upsertPrayerLogAndTrackStartDate(
+                date = dateStr,
+                prayerKey = slot.key,
+                status = status.wireValue,
+                nowEpochMs = nowMsProvider(),
+            )
+        }
+    }
+
+    suspend fun clearAllPrayerLogs() = withContext(Dispatchers.IO) {
+        dao.clearAllPrayerHistory()
+    }
 
     suspend fun ensureSeededLocations() = withContext(Dispatchers.IO) {
         if (dao.getLocationsOnce().isEmpty()) {
