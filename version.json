@@ -1,12 +1,16 @@
 {
-  "latestVersionName": "1.1.2",
-  "latestVersionCode": 4,
-  "releaseDate": "2026-12-15",
+  "latestVersionName": "1.2.0",
+  "latestVersionCode": 5,
+  "releaseDate": "2026-12-18",
   "releaseNotes": [
-    "Direct System Package Installer for In-App Updates: Upgraded in-app APK installation to use Android's official PackageInstaller Session API (with a system-installer-pinned fallback). Verified updates now always open Android's genuine system update dialog instead of being interce\u2026"
+    "Daily Muhasabah & Streak Tracking (My Salah): Track all 5 daily obligatory prayers (On Time (Jamath), Late (Qaza), or Missed), monitor active and best streaks with a daily completion ring, and explore Weekly and Monthly analytics with calendar heatmaps.",
+    "Unified Minimalist Home Screen Widget: Combined Next Salah countdown, borderless 5-prayer strip, active streak, monthly streak count, and monthly completion bar into one clean home screen widget\u2014removing the duplicate widget and clutter.",
+    "Bottom-Sheet Prayer Status Picker: Tapping a prayer row or Prayed? pill on Today or My Salah now opens a vertical Material 3 bottom sheet with On Time (Jamath), Late (Qaza), Missed, and Clear Mark, displaying a crisp Jamath badge once marked On Time.",
+    "Streamlined My Salah & Gregorian-Only Interface: Removed the Hijri calendar system across Today, Monthly, share cards, widget, and Settings, refined the Today header pill proportions, and removed the empty Muhasabah prompt card.",
+    "Optional Post-Isha Muhasabah Reminder: Private evening reflection reminder configurable in Settings when daily prayers remain unmarked."
   ],
-  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.1.2/SalahSL-v1.1.2.apk",
-  "apkSha256": "1c1cbc308807849d74073d1928a3e51a16ca2eafbad8314c8f87759a44d2066e",
+  "apkUrl": "https://github.com/hasnizihar/Shalah-SL/releases/download/v1.2.0/SalahSL-v1.2.0.apk",
+  "apkSha256": "0c21e01e55dcc0081faed0acd597975f95ccaff67751103ce5f25902f6ae01ed",
   "minSupportedVersionCode": 1,
   "mandatory": false
 }
