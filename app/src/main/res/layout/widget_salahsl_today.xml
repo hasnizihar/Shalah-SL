@@ -175,11 +175,7 @@
             <TextView
                 android:id="@+id/slot_fajr_time"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:autoSizeMaxTextSize="10sp"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:includeFontPadding="false"
@@ -187,8 +183,7 @@
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
                 android:textSize="10sp"
-                android:textStyle="bold"
-                tools:targetApi="o" />
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Dhuhr -->
@@ -217,11 +212,7 @@
             <TextView
                 android:id="@+id/slot_dhuhr_time"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:autoSizeMaxTextSize="10sp"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:includeFontPadding="false"
@@ -229,8 +220,7 @@
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
                 android:textSize="10sp"
-                android:textStyle="bold"
-                tools:targetApi="o" />
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Asr -->
@@ -259,11 +249,7 @@
             <TextView
                 android:id="@+id/slot_asr_time"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:autoSizeMaxTextSize="10sp"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:includeFontPadding="false"
@@ -271,8 +257,7 @@
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
                 android:textSize="10sp"
-                android:textStyle="bold"
-                tools:targetApi="o" />
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Maghrib -->
@@ -301,11 +286,7 @@
             <TextView
                 android:id="@+id/slot_maghrib_time"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:autoSizeMaxTextSize="10sp"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:includeFontPadding="false"
@@ -313,8 +294,7 @@
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
                 android:textSize="10sp"
-                android:textStyle="bold"
-                tools:targetApi="o" />
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Isha -->
@@ -342,11 +322,7 @@
             <TextView
                 android:id="@+id/slot_isha_time"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:autoSizeMaxTextSize="10sp"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:includeFontPadding="false"
@@ -354,17 +330,18 @@
                 android:text="--:--"
                 android:textColor="#FFF3F6F4"
                 android:textSize="10sp"
-                android:textStyle="bold"
-                tools:targetApi="o" />
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
     <!-- Minimalist Hairline Divider -->
-    <View
+    <ImageView
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="6dp"
-        android:background="#18FFFFFF" />
+        android:background="#18FFFFFF"
+        android:contentDescription="@null"
+        tools:ignore="ContentDescription" />
 
     <!-- Borderless Streak & Monthly Progress Footer -->
     <LinearLayout

@@ -671,13 +671,6 @@ private fun SelectedDatePrayerLoggerCard(
                                 fontWeight = FontWeight.Medium,
                                 color = colors.foreground,
                             )
-                            if (formattedTime != null) {
-                                Text(
-                                    text = formattedTime,
-                                    style = SalahSlMonoStyles.LiveClock,
-                                    color = colors.mutedForeground,
-                                )
-                            }
                         }
 
                         TrackerSlotStatusPill(

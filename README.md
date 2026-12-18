@@ -9,10 +9,10 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(API%2024)-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/hasnizihar/Shalah-SL/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-0F766E?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![CI](https://img.shields.io/github/actions/workflow/status/hasnizihar/Shalah-SL/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/hasnizihar/Shalah-SL/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/hasnizihar/Shalah-SL?style=for-the-badge&color=10B981&label=Latest)](https://github.com/hasnizihar/Shalah-SL/releases)
+[![Release](https://img.shields.io/github/v/release/hasnizihar/Shalah-SL?style=for-the-badge&color=10B981&label=v1.2.1)](https://github.com/hasnizihar/Shalah-SL/releases)
 [![License](https://img.shields.io/badge/License-MIT-0F1412?style=for-the-badge)](LICENSE)
 
-[Download APK](https://github.com/hasnizihar/Shalah-SL/releases) · [Changelog](CHANGELOG.md) · [Architecture](#architecture) · [Update Security](#in-app-update-security-model) · [Build Guide](#building-from-source)
+[Download APK](https://github.com/hasnizihar/Shalah-SL/releases) · [Changelog](CHANGELOG.md) · [v1.2.1 Release Notes](docs/RELEASE_NOTES_v1.2.1.md) · [Architecture](#architecture) · [Update Security](#in-app-update-security-model) · [Build Guide](#building-from-source)
 
 </div>
 
@@ -202,8 +202,8 @@ Add these secrets under **Settings → Secrets and variables → Actions**:
 ### 3. Publish a Release
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 The workflow will validate the keystore & `upload` alias, run `:app:testDebugUnitTest`, build the signed `:app:assembleRelease` APK, generate `SHA256SUMS.txt`, publish the GitHub Release, and automatically commit the updated `version.json` manifest to `main`.
