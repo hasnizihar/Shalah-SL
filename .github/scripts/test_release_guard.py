@@ -169,6 +169,14 @@ class ReleaseGuardTest(unittest.TestCase):
         with self.assertRaises(rg.ReleaseGuardError):
             rg.decide_push_release(gradle_path=self.gradle, manifest_path=self.manifest)
 
+        # Placeholder 64-zero SHA manifest treated as prior unreleased code -> allows release
+        self.initial_manifest["latestVersionCode"] = 2
+        self.initial_manifest["apkSha256"] = "0" * 64
+        self.manifest.write_text(json.dumps(self.initial_manifest), encoding="utf-8")
+        placeholder_bump = rg.decide_push_release(gradle_path=self.gradle, manifest_path=self.manifest)
+        self.assertEqual(placeholder_bump["should_release"], "true")
+        self.assertEqual(placeholder_bump["version_code"], "2")
+
     def test_validate_built_apk_checks_package_version_and_size(self) -> None:
         apk = self.root / "SalahSL-v1.1.0.apk"
         apk.write_bytes(b"salahsl-release-apk-payload")

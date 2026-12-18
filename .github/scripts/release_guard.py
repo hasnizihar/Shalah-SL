@@ -125,6 +125,13 @@ def read_current_manifest_version_code(manifest_path: Path, allow_missing: bool 
     code = data.get("latestVersionCode")
     if isinstance(code, bool) or not isinstance(code, int) or code < 1:
         raise ReleaseGuardError(f"Existing manifest has invalid latestVersionCode: {code!r}")
+
+    # A manifest with a 64-zero placeholder SHA indicates an unreleased draft/manifest
+    # that was committed before the release APK was built and signed.
+    sha = data.get("apkSha256", "")
+    if isinstance(sha, str) and sha.strip() == "0" * 64:
+        return max(0, code - 1)
+
     return code
 
 

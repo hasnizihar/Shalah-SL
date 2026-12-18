@@ -45,10 +45,17 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch live version.json from origin/main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           git fetch origin main
-          git show origin/main:version.json > /tmp/live_version.json
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            git show HEAD~1:version.json > /tmp/live_version.json 2>/dev/null || git show origin/main:version.json > /tmp/live_version.json
+          else
+            git show origin/main:version.json > /tmp/live_version.json
+          fi
 
       - name: Determine whether this push should publish a release
         id: detect
@@ -107,10 +114,17 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch live version.json from origin/main for regression check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           git fetch origin main
-          git show origin/main:version.json > /tmp/live_version.json
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            git show HEAD~1:version.json > /tmp/live_version.json 2>/dev/null || git show origin/main:version.json > /tmp/live_version.json
+          else
+            git show origin/main:version.json > /tmp/live_version.json
+          fi
 
       - name: Validate release tag and Gradle identity
         id: meta
