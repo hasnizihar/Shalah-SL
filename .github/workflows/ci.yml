@@ -23,6 +23,35 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-m2-
+
+      - name: Pre-fetch Robolectric SDK 36 artifact
+        run: |
+          set -euo pipefail
+          COORD="16-robolectric-13921718-i7"
+          BASE_URL="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/${COORD}"
+          DEST_DIR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/${COORD}"
+          JAR_FILE="android-all-instrumented-${COORD}.jar"
+          POM_FILE="android-all-instrumented-${COORD}.pom"
+          if [ ! -s "${DEST_DIR}/${JAR_FILE}" ] || [ ! -s "${DEST_DIR}/${POM_FILE}" ]; then
+            TMP_DIR="$(mktemp -d)"
+            trap 'rm -rf "$TMP_DIR"' EXIT
+            for name in "${JAR_FILE}" "${JAR_FILE}.sha512" "${POM_FILE}" "${POM_FILE}.sha512"; do
+              curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+                "${BASE_URL}/${name}" -o "${TMP_DIR}/${name}"
+            done
+            (cd "${TMP_DIR}" && printf '%s  %s\n' "$(cat "${JAR_FILE}.sha512")" "${JAR_FILE}" | sha512sum -c - >/dev/null)
+            (cd "${TMP_DIR}" && printf '%s  %s\n' "$(cat "${POM_FILE}.sha512")" "${POM_FILE}" | sha512sum -c - >/dev/null)
+            mkdir -p "${DEST_DIR}"
+            mv "${TMP_DIR}/${JAR_FILE}" "${TMP_DIR}/${JAR_FILE}.sha512" "${TMP_DIR}/${POM_FILE}" "${TMP_DIR}/${POM_FILE}.sha512" "${DEST_DIR}/"
+          fi
+
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
