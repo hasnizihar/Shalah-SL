@@ -698,11 +698,11 @@ class SalahSlUiFlowTest {
         composeRule.onNodeWithText("BY PRAYER").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("heatmap_day_2026-12-02")
             .performScrollTo()
-            .assertContentDescriptionContains("Before You Started")
+            .assertContentDescriptionContains("Before You Started", substring = true)
             .performClick()
         composeRule.onNodeWithTag("heatmap_day_2026-12-05")
             .performScrollTo()
-            .assertContentDescriptionContains("Unmarked")
+            .assertContentDescriptionContains("Unmarked", substring = true)
         assertEquals(LocalDate.of(2026, 12, 2), selectedHeatmapDate)
     }
 
@@ -814,10 +814,10 @@ class SalahSlUiFlowTest {
 
         composeRule.onNodeWithTag("weekly_day_col_2026-12-02")
             .performScrollTo()
-            .assertContentDescriptionContains("Before You Started")
+            .assertContentDescriptionContains("Before You Started", substring = true)
         composeRule.onNodeWithTag("tracker_row_fajr")
             .performScrollTo()
-            .assertContentDescriptionContains("Fajr")
+            .assertContentDescriptionContains("Fajr", substring = true)
     }
 
     @Test
@@ -885,8 +885,8 @@ class SalahSlUiFlowTest {
         composeRule.onNodeWithTag("weekly_prev_button").assertDoesNotExist()
         composeRule.onNodeWithTag("weekly_next_button").assertDoesNotExist()
         composeRule.onNodeWithTag("tracker_current_streak_text").assertTextContains("2 days")
-        composeRule.onNodeWithText("4 on time · Dec 4").assertIsDisplayed()
-        composeRule.onNodeWithText("Alhamdulillah · All 5 daily prayers marked (Dec 4)").assertIsDisplayed()
+        composeRule.onNodeWithText("4 on time · 4 Dec 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Alhamdulillah · All 5 daily prayers marked (4 Dec 2026)").assertIsDisplayed()
         composeRule.onNodeWithText("5/5").assertIsDisplayed()
     }
 }

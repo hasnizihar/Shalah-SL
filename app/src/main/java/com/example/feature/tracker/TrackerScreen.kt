@@ -634,27 +634,27 @@ private fun SelectedDatePrayerLoggerCard(
                                 Modifier
                             },
                         )
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = buildString {
+                                append(slot.label)
+                                if (formattedTime != null) append(" at $formattedTime")
+                                when (state) {
+                                    DerivedPrayerSlotState.ON_TIME -> append(", marked On Time (Jamath)")
+                                    DerivedPrayerSlotState.LATE -> append(", marked Late (Qaza)")
+                                    DerivedPrayerSlotState.MISSED -> append(", marked Missed")
+                                    DerivedPrayerSlotState.UNLOGGED -> {
+                                        if (canLog) append(", unmarked, tap to mark") else append(", unmarked")
+                                    }
+                                    DerivedPrayerSlotState.UPCOMING -> append(", upcoming")
+                                }
+                            }
+                        }
                         .testTag("tracker_row_${slot.key}"),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = buildString {
-                                    append(slot.label)
-                                    if (formattedTime != null) append(" at $formattedTime")
-                                    when (state) {
-                                        DerivedPrayerSlotState.ON_TIME -> append(", marked On Time (Jamath)")
-                                        DerivedPrayerSlotState.LATE -> append(", marked Late (Qaza)")
-                                        DerivedPrayerSlotState.MISSED -> append(", marked Missed")
-                                        DerivedPrayerSlotState.UNLOGGED -> {
-                                            if (canLog) append(", unmarked, tap to mark") else append(", unmarked")
-                                        }
-                                        DerivedPrayerSlotState.UPCOMING -> append(", upcoming")
-                                    }
-                                }
-                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,

@@ -1284,6 +1284,25 @@ private fun UnifiedPrayerRow(
                     Modifier
                 },
             )
+            .semantics(mergeDescendants = true) {
+                contentDescription = buildString {
+                    append("${slot.label} at $formattedTime")
+                    when {
+                        isNext -> append(", next Salah")
+                        isCurrent -> append(", current prayer window")
+                        isSunrise -> append(", Shuruq, Fajr ends")
+                        isPassed -> append(", passed")
+                    }
+                    when (derivedState) {
+                        DerivedPrayerSlotState.ON_TIME -> append(", marked On Time (Jamath)")
+                        DerivedPrayerSlotState.LATE -> append(", marked Late (Qaza)")
+                        DerivedPrayerSlotState.MISSED -> append(", marked Missed")
+                        DerivedPrayerSlotState.UNLOGGED -> append(", unmarked, tap to mark")
+                        DerivedPrayerSlotState.UPCOMING -> append(", upcoming")
+                        null -> Unit
+                    }
+                }
+            }
             .testTag("prayer_card_${slot.key}"),
     ) {
         val barColor = when {
@@ -1303,25 +1322,6 @@ private fun UnifiedPrayerRow(
                             topLeft = Offset.Zero,
                             size = Size(barWidthDp.toPx(), size.height),
                         )
-                    }
-                }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = buildString {
-                        append("${slot.label} at $formattedTime")
-                        when {
-                            isNext -> append(", next Salah")
-                            isCurrent -> append(", current prayer window")
-                            isSunrise -> append(", Shuruq, Fajr ends")
-                            isPassed -> append(", passed")
-                        }
-                        when (derivedState) {
-                            DerivedPrayerSlotState.ON_TIME -> append(", marked On Time (Jamath)")
-                            DerivedPrayerSlotState.LATE -> append(", marked Late (Qaza)")
-                            DerivedPrayerSlotState.MISSED -> append(", marked Missed")
-                            DerivedPrayerSlotState.UNLOGGED -> append(", unmarked, tap to mark")
-                            DerivedPrayerSlotState.UPCOMING -> append(", upcoming")
-                            null -> Unit
-                        }
                     }
                 },
         ) {
@@ -1515,6 +1515,7 @@ private fun DerivedSlotBadge(
     }
     Box(
         modifier = modifier
+            .semantics(mergeDescendants = true) {}
             .clip(CircleShape)
             .background(bg)
             .border(0.75.dp, borderColor, CircleShape)
